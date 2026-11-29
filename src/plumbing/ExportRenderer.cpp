@@ -135,10 +135,8 @@ bool ExportRenderer::isEmptyFrame(const QByteArray &pixels)
     return std::all_of(pixels.cbegin(), pixels.cend(), [](char byte) { return byte == 0; });
 }
 
-bool ExportRenderer::checkFirstFrame(const QByteArray &pixels, QString *error)
+bool ExportRenderer::checkRenderedFrame(const QByteArray &pixels, QString *error)
 {
-    if (m_checkedFirstFrame) return true;
-    m_checkedFirstFrame = true;
     if (!isEmptyFrame(pixels)) return true;
     if (error) {
         *error = m_softwareRendering
@@ -182,7 +180,7 @@ bool ExportRenderer::renderFrame(const QImage &screen, const QImage &camera, con
         }
         *pixels = QByteArray(reinterpret_cast<const char *>(rendered.constBits()),
                              rendered.sizeInBytes());
-        if (!checkFirstFrame(*pixels, error)) {
+        if (!checkRenderedFrame(*pixels, error)) {
             pixels->clear();
             return false;
         }
@@ -209,7 +207,7 @@ bool ExportRenderer::renderFrame(const QImage &screen, const QImage &camera, con
     if (slot.frame >= 0) {
         QString mapError;
         *pixels = mapReadback(slot, &mapError);
-        if (mapError.isEmpty() && !checkFirstFrame(*pixels, &mapError)) pixels->clear();
+        if (mapError.isEmpty() && !checkRenderedFrame(*pixels, &mapError)) pixels->clear();
         if (!mapError.isEmpty()) {
             if (error) *error = mapError;
             return false;
@@ -238,7 +236,7 @@ bool ExportRenderer::takePendingFrame(QByteArray *pixels, QString *error)
         if (slot.frame != frame) continue;
         QString readError;
         *pixels = mapReadback(slot, &readError);
-        if (readError.isEmpty() && !checkFirstFrame(*pixels, &readError)) pixels->clear();
+        if (readError.isEmpty() && !checkRenderedFrame(*pixels, &readError)) pixels->clear();
         if (!readError.isEmpty()) {
             if (error) *error = readError;
             return false;
