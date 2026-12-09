@@ -77,7 +77,7 @@ record() {
 }
 microphone() { # one source: the microphone alone, as Recorder records it
     local name=$1 source=$2
-    record "$name" "${head[@]}" -thread_queue_size 1024 -f lavfi -i "$source" \
+    record "$name" "${head[@]}" -f lavfi -i "$source" \
         -map 0:a -af volumedetect "${tail[@]}" "$tmp/$name.mka"
 }
 microphone silence-mono "anullsrc=r=48000:cl=mono:d=1"
@@ -91,12 +91,12 @@ microphone tone-44100 "sine=frequency=1000:sample_rate=44100:duration=0.5"
 microphone empty "anullsrc=r=48000:cl=mono:d=0"
 # Desktop audio and a microphone: amix after volumedetect on the second input.
 record desktop-and-microphone "${head[@]}" \
-    -thread_queue_size 1024 -f lavfi -i "sine=frequency=220:sample_rate=48000:duration=1" \
-    -thread_queue_size 1024 -f lavfi -i "sine=frequency=880:sample_rate=48000:duration=1,volume=-12dB" \
+    -f lavfi -i "sine=frequency=220:sample_rate=48000:duration=1" \
+    -f lavfi -i "sine=frequency=880:sample_rate=48000:duration=1,volume=-12dB" \
     -filter_complex "[1:a]volumedetect[m];[0:a][m]amix=inputs=2:duration=longest[a]" -map "[a]" \
     "${tail[@]}" "$tmp/desktop-and-microphone.mka"
 # Desktop audio only: no volumedetect at all.
 record desktop-only "${head[@]}" \
-    -thread_queue_size 1024 -f lavfi -i "sine=frequency=220:sample_rate=48000:duration=1" \
+    -f lavfi -i "sine=frequency=220:sample_rate=48000:duration=1" \
     -map 0:a "${tail[@]}" "$tmp/desktop-only.mka"
 echo "recorded into $corpus"

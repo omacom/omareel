@@ -56,7 +56,7 @@ pub fn audio_capture_arguments<S: AsRef<str>>(sources: &[S], microphone: bool, p
         .map(|s| (*s).to_owned())
         .collect();
     for source in sources {
-        arguments.extend(["-thread_queue_size", "1024", "-f", "pulse", "-i"].iter().map(|s| (*s).to_owned()));
+        arguments.extend(["-f", "pulse", "-i"].iter().map(|s| (*s).to_owned()));
         arguments.push(source.as_ref().to_owned());
     }
     if sources.len() > 1 {
