@@ -212,3 +212,42 @@ pub struct AudioMux {
     /// Where the audio was placed: its first sample, in monotonic microseconds.
     pub first_sample_us: i64,
 }
+
+/// Why the audio ffmpeg failed, from its log: the first line that reads as an error (ffmpeg
+/// puts the cause before the generic "Error opening input files"), else the last line. Empty
+/// for an empty log.
+pub fn audio_failure_reason(log: &str) -> String {
+    let lines: Vec<&str> = log.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    let is_error = |line: &&&str| {
+        let lower = line.to_lowercase();
+        ["error", "cannot", "invalid", "no such", "not found", "failed"].iter().any(|word| lower.contains(word))
+    };
+    lines.iter().find(is_error).or(lines.last()).map(|line| (*line).to_owned()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::audio_failure_reason;
+
+    #[test]
+    fn failure_reason_is_the_first_error_line() {
+        let log = "Option thread_queue_size (set the maximum number of queued packets per stream on the muxer) \
+                   cannot be applied to input url mic -- you are trying to apply an input option to an output \
+                   file or vice versa. Move this option before the file it belongs to.\n\
+                   Error parsing options for input file mic.\n\
+                   Error opening input files: Invalid argument\n";
+        assert!(audio_failure_reason(log).starts_with("Option thread_queue_size"));
+    }
+
+    #[test]
+    fn failure_reason_skips_informational_lines() {
+        let log = "ffmpeg version n9.1\n  built with gcc\n[pulse @ 0x0] pa_context_connect() failed: Connection refused\n";
+        assert_eq!(audio_failure_reason(log), "[pulse @ 0x0] pa_context_connect() failed: Connection refused");
+    }
+
+    #[test]
+    fn failure_reason_falls_back_to_the_last_line() {
+        assert_eq!(audio_failure_reason("first\n\nlast\n\n"), "last");
+        assert_eq!(audio_failure_reason(""), "");
+    }
+}
