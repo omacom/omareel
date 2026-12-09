@@ -14,7 +14,7 @@
 //! then the hardware cursor hold (which puts the user's setting back), then the bar's launch
 //! thread, the audio recorder, gpu-screen-recorder, and the samplers last.
 
-use super::audio::{finish_audio_capture, start_audio_capture};
+use super::audio::{audio_failure_reason, finish_audio_capture, start_audio_capture};
 use super::files::{
     drain_recorder_output, first_frame_timestamp, last_non_empty_line, write_input_log, write_json,
 };
@@ -545,6 +545,9 @@ pub fn daemon_main(arguments: &[String], warn: &dyn Fn(&str)) -> i32 {
     let mut audio_start = None;
     let mut audio_active = false;
     let mut audio_muxed = !audio_requested;
+    // ffmpeg's reason when the audio recording died, so it can be shown instead of lost.
+    let mut audio_failure = String::new();
+    let mut audio_check = Instant::now();
     let mut microphone_peak = f64::NAN;
     let mut countdown_end_us = 0i64;
     let mut state = initial_state(
@@ -785,6 +788,19 @@ pub fn daemon_main(arguments: &[String], warn: &dyn Fn(&str)) -> i32 {
             drain_recorder_output(&mut recorder, &mut recorder_output, debug_log.as_mut().map(|log| log as &mut dyn Write));
             msleep(40);
         }
+        // The audio ffmpeg only exits on Stop: exiting before it means this recording has no
+        // sound, which is worth knowing now rather than after the take.
+        if audio_active && audio_failure.is_empty() && elapsed_ms(&audio_check) >= 250 {
+            audio_check = Instant::now();
+            if audio_recorder.wait_for_finished(0) {
+                audio_failure = read_audio_failure(&audio_video);
+                let body = format!("This recording will have no sound.\n{audio_failure}");
+                run_optional_detached(
+                    "omarchy-notification-send",
+                    &["-u", "critical", "Audio stopped recording", body.as_str()],
+                );
+            }
+        }
     }
     let unexpected_exit = !stop_requested() && capture_loop_failed;
     if DISCARD_REQUESTED.load(Ordering::SeqCst) {
@@ -874,6 +890,13 @@ pub fn daemon_main(arguments: &[String], warn: &dyn Fn(&str)) -> i32 {
             if let Ok(log) = qfile::read_all(&audio_log) {
                 microphone_peak = microphone_peak_db(&qstring::from_utf8(&log));
             }
+        }
+        if audio_requested && !audio_muxed && audio_failure.is_empty() {
+            audio_failure = read_audio_failure(&audio_video);
+        }
+        if let Some(log) = debug_log.as_mut().filter(|_| !audio_failure.is_empty()) {
+            let _ = log.write_all(format!("omareel: audio capture failed: {audio_failure}\n").as_bytes());
+            let _ = log.flush();
         }
         qfile::remove(&audio_log);
         if !audio_muxed {
@@ -1090,8 +1113,13 @@ pub fn daemon_main(arguments: &[String], warn: &dyn Fn(&str)) -> i32 {
         // A real microphone always picks up some noise; exact zeros mean it is muted or dead.
         let microphone_silent = !audio_lost && microphone_peak <= -90.0;
         let name = FileInfo::new(bundle.clone()).complete_base_name();
+        let audio_lost_body = if audio_failure.is_empty() {
+            "No sound arrived from the desktop or microphone".to_owned()
+        } else {
+            format!("No sound arrived from the desktop or microphone.\n{audio_failure}")
+        };
         let (title, body) = if audio_lost {
-            ("Recording saved without audio", "No sound arrived from the desktop or microphone")
+            ("Recording saved without audio", audio_lost_body.as_str())
         } else if microphone_silent {
             ("Recording saved with a silent microphone", "It recorded no sound at all. Check that it isn't muted.")
         } else {
@@ -1128,6 +1156,12 @@ pub fn daemon_main(arguments: &[String], warn: &dyn Fn(&str)) -> i32 {
         let _ = log.flush();
     }
     if ok { 0 } else { 2 }
+}
+
+/// [`audio_failure_reason`] for the audio ffmpeg's `<audio>.log`.
+fn read_audio_failure(audio_path: &str) -> String {
+    let log = qfile::read_all(format!("{audio_path}.log")).unwrap_or_default();
+    audio_failure_reason(&qstring::from_utf8(&log))
 }
 
 #[cfg(test)]
