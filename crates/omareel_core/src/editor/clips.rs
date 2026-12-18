@@ -81,9 +81,11 @@ impl Document {
         for &(start, end) in &self.recording.paused {
             if end <= clip.in_ + 1e-6 {
                 lower = lower.max(end);
-            }
-            if start >= clip.out - 1e-6 {
+            } else if start >= clip.out - 1e-6 {
                 upper = upper.min(start);
+            } else {
+                // An entirely paused recording keeps a short placeholder. It cannot grow.
+                return (clip.in_, clip.out);
             }
         }
         (lower, upper)

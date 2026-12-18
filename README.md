@@ -110,9 +110,7 @@ o.bind("SUPER + ALT + P", "Omareel pause", "omareel record --pause")
 - `--retake [SECONDS]` means "that didn't go well": the editor's new project starts with
   everything since the last marker (or the last 5 seconds, or `SECONDS`) already cut. Nothing
   is deleted; trim the clips to bring it back.
-- `--pause` pauses and resumes. Nothing on screen is recorded while paused, and the paused
-  time is cut from the new project. Audio and the camera keep recording while paused and stay
-  in the bundle, so don't pause to keep something private.
+- `--pause` pauses and resumes. New projects cut the paused time. Native capture stops taking screen frames during pauses. The GPU Screen Recorder fallback keeps capturing the screen. Enabled audio and camera tracks keep recording into the bundle with either backend. Stop recording to keep something private.
 
 The Super keybind or bar click that made a mark is left out of the recorded input, so it never
 shows as a keystroke, a click or a zoom. See [docs/USAGE.md](docs/USAGE.md#markers-retakes-and-pauses).

@@ -13,9 +13,8 @@ use crate::project::{Clip, Marker, Project, ZoomSegment};
 use crate::recording_marks::{kept_clips, MarkKind, RecordingMarks};
 use crate::zoom_timeline;
 
-/// What a new project keeps of a recording that was paused throughout (see
-/// [`apply_recording_marks`]).
-const EVERYTHING_PAUSED_SECONDS: f64 = 0.1;
+/// The placeholder clip when pauses or retakes cut the entire recording.
+const EMPTY_CUT_PLACEHOLDER_SECONDS: f64 = 0.1;
 
 /// Where a marker shows on the timeline: the marker, and its output time, `None` while every clip
 /// that showed its moment is cut or trimmed away.
@@ -51,10 +50,8 @@ pub fn generate_visible_zooms(click_times: &[f64], clips: &[Clip], source_durati
 /// [`RecordingMarks::cut_spans`]) and a marker for each marker and retake mark, `m1`, `m2`…, at
 /// its recording time. `first_frame_us` is `capture.json`'s.
 ///
-/// A cut span never plays: when the cuts cover the whole recording (it was paused from its first
-/// frame to the stop), the project keeps only its first tenth of a second, with the desktop
-/// audio, the microphone and the camera off, so nothing recorded while paused is heard or seen
-/// beyond that one still moment.
+/// When the cuts cover the whole recording, the project keeps only its first tenth of a second.
+/// A pause touching that placeholder also turns off desktop audio, the mic and the camera.
 pub fn apply_recording_marks(project: &mut Project, marks: &RecordingMarks, first_frame_us: i64, source_duration: f64) {
     if marks.is_empty() || source_duration <= 0.0 {
         return;
@@ -64,11 +61,13 @@ pub fn apply_recording_marks(project: &mut Project, marks: &RecordingMarks, firs
         let media: Vec<Clip> = project.clips.iter().filter(|clip| clip.is_media()).cloned().collect();
         project.clips = kept_clips(source_duration, &cuts);
         if project.clips.is_empty() {
-            let out = source_duration.min(EVERYTHING_PAUSED_SECONDS);
+            let out = source_duration.min(EMPTY_CUT_PLACEHOLDER_SECONDS);
             project.clips.push(Clip { id: "c1".into(), in_: 0.0, out, speed: 1.0, ..Clip::default() });
-            project.audio.desktop = false;
-            project.audio.mic = false;
-            project.camera.enabled = false;
+            if !marks.paused_spans(first_frame_us, out).is_empty() {
+                project.audio.desktop = false;
+                project.audio.mic = false;
+                project.camera.enabled = false;
+            }
         }
         project.clips.extend(media);
     }
@@ -221,6 +220,19 @@ mod tests {
         let mut untouched = Project::defaults("x", 20.0);
         apply_recording_marks(&mut untouched, &RecordingMarks::default(), first, 20.0);
         assert_eq!(untouched, Project::defaults("x", 20.0));
+    }
+
+    #[test]
+    fn all_cut_retake_preserves_capture_settings() {
+        let first = 2_000_000;
+        let mut retake = Mark::new(MarkKind::Retake, first + 20_000_000);
+        retake.from_us = first;
+        let marks = RecordingMarks { marks: vec![retake] };
+        let mut project = Project::defaults("x", 20.0);
+        project.camera.enabled = true;
+        apply_recording_marks(&mut project, &marks, first, 20.0);
+        assert_eq!((project.clips[0].in_, project.clips[0].out), (0.0, 0.1));
+        assert!(project.audio.desktop && project.audio.mic && project.camera.enabled);
     }
 
     #[test]

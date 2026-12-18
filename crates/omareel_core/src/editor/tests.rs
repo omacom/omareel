@@ -1804,6 +1804,19 @@ fn recording_pause_blocks_merge_across_the_gap() {
     assert_eq!(qt.document.project().clips.len(), 2);
 }
 
+#[test]
+fn recording_pause_keeps_the_fully_paused_placeholder_bounded() {
+    let world = World::new("pause-placeholder");
+    let bundle = world.bundle("paused.omareel");
+    std::fs::write(format!("{bundle}/markers.jsonl"), "{\"k\":\"pause\",\"t\":1000000}\n").unwrap();
+    let mut qt = world.open(&bundle);
+    let id = qt.document.project().clips[0].id.clone();
+    qt.run(|document| document.reset_clip_trims(&id));
+    let clip = &qt.document.project().clips[0];
+    assert_eq!((clip.in_, clip.out), (0.0, 0.1));
+    assert_eq!(number(&qt.clip(0), "upper"), 0.1);
+}
+
 // A bundle without markers.jsonl opens as it always did, and its project has no markers key.
 #[test]
 fn bundles_without_marks_are_unchanged() {
