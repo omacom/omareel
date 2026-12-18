@@ -206,6 +206,8 @@ fn an_open_editor_takes_in_a_project_written_elsewhere() {
 
     assert_eq!(editor.reload_if_changed_on_disk(), DiskChange::Reloaded);
     assert_eq!(editor.project().clips.len(), 2);
+    assert!(!editor.dirty());
+    assert!(!editor.take_effects().contains(&crate::editor::Effect::StartAutosaveTimer));
     assert_eq!(editor.reload_if_changed_on_disk(), DiskChange::Unchanged, "taken in once");
     // The editor's own state before the reload is one undo away.
     editor.undo();
@@ -255,6 +257,8 @@ fn zoom_edges_levels_and_ranges() {
     apply_ops(&mut document, &ops(&edit), false).unwrap();
     let zoom = &document.project().zooms[0];
     assert!((zoom.end - 4.0).abs() < 1e-3, "the zoom stays before the cut: {zoom:?}");
+    let edit = format!(r#"{{"op": "edit-zoom", "id": "{id}", "to": 99}}"#);
+    assert!(apply_ops(&mut document, &ops(&edit), false).unwrap_err().contains("outside the video"));
     apply_ops(&mut document, &ops(r#"{"op": "zoom", "from": 4, "to": 5.5}"#), false).unwrap();
     for (json, expected) in [
         (r#"{"op": "zoom", "from": 6, "to": 6.5}"#, "at least a second"),
@@ -275,8 +279,12 @@ fn inserts_copy_nothing_on_a_dry_run_or_a_failed_batch() {
     std::fs::write(&video, b"video").unwrap();
     let insert = format!(r#"[{{"op": "insert", "file": "{video}", "at": 2}}, {{"op": "bogus"}}]"#);
     let mut document = open(&bundle, &dir);
-    apply_ops(&mut document, &ops(&insert)[..1], true).unwrap();
-    assert_eq!(document.project().clips.iter().filter(|clip| clip.is_media()).count(), 1);
+    let batch = ops(&insert);
+    apply_ops(&mut document, &[batch[0].clone(), batch[0].clone()], true).unwrap();
+    let planned: Vec<&str> = document.project().clips.iter().filter(|clip| clip.is_media())
+        .map(|clip| clip.media.as_str()).collect();
+    assert!(planned.contains(&"media/clip.mp4"));
+    assert!(planned.contains(&"media/clip-2.mp4"));
     assert!(!std::path::Path::new(&format!("{bundle}/media/clip.mp4")).exists());
     let mut document = open(&bundle, &dir);
     assert!(apply_ops(&mut document, &ops(&insert), false).is_err());
@@ -284,4 +292,18 @@ fn inserts_copy_nothing_on_a_dry_run_or_a_failed_batch() {
     let mut document = open(&bundle, &dir);
     apply_ops(&mut document, &ops(&insert)[..1], false).unwrap();
     assert!(std::path::Path::new(&format!("{bundle}/media/clip.mp4")).exists());
+}
+
+#[test]
+fn apply_leaves_the_project_to_the_current_writer() {
+    let dir = TempDir::new("agent-apply-lock");
+    let bundle = bundle(&dir);
+    let editor = open(&bundle, &dir);
+    let _lock = editor.try_project_lock().unwrap().unwrap();
+    let split = br#"{"op":"split","at":4}"#;
+    let (report, saved) = super::apply::run_on(|| Ok(open(&bundle, &dir)), split, false, false);
+    assert!(!saved);
+    assert!(report.contains("could not lock project.json"));
+    assert!(super::apply::run_on(|| Ok(open(&bundle, &dir)), split, true, false).1);
+    assert!(!std::path::Path::new(&format!("{bundle}/project.json")).exists());
 }

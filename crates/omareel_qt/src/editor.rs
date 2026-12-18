@@ -673,8 +673,12 @@ impl Drop for EditorRust {
         if let Some(document) = self.document.as_mut() {
             // A project.json another program wrote since the last look is kept over edits made
             // here in the last moments: the window is closing and could not show the choice.
-            if document.dirty() && !document.disk_changed() {
-                document.save_now();
+            if document.dirty() {
+                if let Ok(Some(_lock)) = document.try_project_lock() {
+                    if !document.disk_changed() {
+                        document.save_now();
+                    }
+                }
             }
         }
         for worker in self.workers.get_mut().drain(..) {
@@ -1361,8 +1365,30 @@ impl qobject::Editor {
     /// step instead of being overwritten. Autosave leaves a project.json that can't be read
     /// alone (and the top bar says so); an explicit save replaces it.
     fn save_project(mut self: Pin<&mut Self>, explicit: bool) -> bool {
+        let Some(document) = self.document.as_ref() else { return false };
+        if !explicit && !document.dirty() {
+            return true;
+        }
+        let _lock = match document.try_project_lock() {
+            Ok(Some(lock)) => lock,
+            Ok(None) if explicit => {
+                self.as_mut().error_occurred(qstring("Could not lock project.json for saving. Try again after the other writer finishes."));
+                return false;
+            }
+            Ok(None) => {
+                self.as_mut().start_editor_timer(AUTOSAVE_TIMER);
+                return false;
+            }
+            Err(error) => {
+                self.as_mut().error_occurred(qstring(&error));
+                return false;
+            }
+        };
         if self.as_mut().reload_project_from_disk() == DiskChange::Unreadable && !explicit {
             return false;
+        }
+        if !explicit && self.document.as_ref().is_some_and(|document| !document.dirty()) {
+            return true;
         }
         self.edit(Document::save_now).unwrap_or(false)
     }
@@ -1588,7 +1614,9 @@ impl qobject::Editor {
             return;
         }
         // The export reads project.json, so this save must happen.
-        self.as_mut().save_project(true);
+        if !self.as_mut().save_project(true) {
+            return;
+        }
         let path = qobject::text_url_path(path).to_string();
         let (mut fps, mut height, mut quality) = (0, 0, QString::default());
         qobject::export_settings(settings, &mut fps, &mut height, &mut quality);
