@@ -312,14 +312,22 @@ pub fn sample(cues: &[Cue], output_time: f64) -> CaptionFrame {
     if output_time >= cue.end {
         return CaptionFrame::default();
     }
-    let fade_in = cpp::clamp((output_time - cue.start) / FADE, 0.0, 1.0);
-    let fade_out = cpp::clamp((cue.end - output_time) / FADE, 0.0, 1.0);
-    // Back-to-back cues swap without fading through nothing.
-    let joined_before = index >= 2 && (cues[index - 2].end - cue.start).abs() < 1e-6;
-    let joined_after = cues.get(index).is_some_and(|next| (next.start - cue.end).abs() < 1e-6);
-    let opacity = (if joined_before { 1.0 } else { fade_in }).min(if joined_after { 1.0 } else { fade_out });
+    let opacity = cue_opacity(cue, cue_fades(cues, index - 1), output_time);
     let active = if cue.style.follows_words() { active_word(&cue.words, output_time) } else { None };
     CaptionFrame { lines: cue.lines.clone(), opacity, active, style: cue.style }
+}
+
+fn cue_fades(cues: &[Cue], index: usize) -> (bool, bool) {
+    let cue = &cues[index];
+    let joined_before = index > 0 && (cues[index - 1].end - cue.start).abs() < 1e-6;
+    let joined_after = cues.get(index + 1).is_some_and(|next| (next.start - cue.end).abs() < 1e-6);
+    (!joined_before, !joined_after)
+}
+
+fn cue_opacity(cue: &Cue, (fade_in, fade_out): (bool, bool), time: f64) -> f64 {
+    let incoming = if fade_in { cpp::clamp((time - cue.start) / FADE, 0.0, 1.0) } else { 1.0 };
+    let outgoing = if fade_out { cpp::clamp((cue.end - time) / FADE, 0.0, 1.0) } else { 1.0 };
+    incoming.min(outgoing)
 }
 
 /// The word being spoken at `time`: the last one started, until a short while after the cue's
@@ -400,11 +408,11 @@ impl AssLook {
 }
 
 /// The subtitle file for `extension` ("srt", "vtt" or "ass", any case), or `None` for another.
-pub fn subtitle_file(extension: &str, cues: &[Cue], look: &AssLook) -> Option<String> {
+pub fn subtitle_file(extension: &str, cues: &[Cue], look: impl FnOnce() -> AssLook) -> Option<String> {
     match extension.to_lowercase().as_str() {
         "srt" => Some(to_srt(cues)),
         "vtt" => Some(to_vtt(cues)),
-        "ass" => Some(to_ass(cues, look)),
+        "ass" => Some(to_ass(cues, &look())),
         _ => None,
     }
 }
@@ -418,6 +426,23 @@ fn ass_colour(colour: &crate::compat::qcolor::QColor, opacity: f64) -> String {
 fn ass_time(seconds: f64) -> String {
     let total = (seconds.max(0.0) * 100.0).round() as u64;
     format!("{}:{:02}:{:02}.{:02}", total / 360_000, total / 6000 % 60, total / 100 % 60, total % 100)
+}
+
+fn ass_fade(cue: &Cue, fades: (bool, bool), start: f64, end: f64) -> String {
+    let (fade_in, fade_out) = fades;
+    let midpoint = (cue.start + cue.end) * 0.5;
+    let rise = if fade_in { (cue.start + FADE).min(if fade_out { midpoint } else { cue.end }) } else { cue.start };
+    let fall = if fade_out { (cue.end - FADE).max(if fade_in { midpoint } else { cue.start }) } else { cue.end };
+    let rise = rise.clamp(start, end);
+    let fall = fall.clamp(start, end);
+    let alpha = |time| (255.0 * (1.0 - cue_opacity(cue, fades, time))).round() as u8;
+    let (initial, peak, final_) = (alpha(start), alpha(rise), alpha(end));
+    if (initial, final_) == (0, 0) {
+        return String::new();
+    }
+    // ASS timestamps round to centiseconds, but its fades are relative to the event in milliseconds.
+    let offset = |time: f64| (time * 1000.0 - (start * 100.0).round() * 10.0).round().max(0.0);
+    format!("{{\\fade({initial},{peak},{final_},0,{},{},{})}}", offset(rise), offset(fall), offset(end))
 }
 
 /// Text for an ASS event: its override braces and backslashes taken out.
@@ -442,7 +467,7 @@ pub fn to_ass(cues: &[Cue], look: &AssLook) -> String {
     };
     let box_colour = ass_colour(&look.background, 0.85);
     let mut out = format!(
-        "[Script Info]\nScriptType: v4.00+\nPlayResX: {width}\nPlayResY: {height}\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n\
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: {width}\nPlayResY: {height}\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n\
          [V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, \
          Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n\
          Style: Default,Sans,{font},{fg},{fg},{box_colour},{box_colour},-1,0,0,0,100,100,0,0,3,{pad},0,{alignment},60,60,{margin},1\n\n\
@@ -455,12 +480,14 @@ pub fn to_ass(cues: &[Cue], look: &AssLook) -> String {
     let foreground = ass_colour(&look.foreground, 1.0);
     // While a word is lit the others step back, as in the export.
     let unlit_alpha = format!("&H{:02X}&", (255.0 * (1.0 - UNLIT_OPACITY)).round() as i32);
-    let mut event = |start: f64, end: f64, text: String| {
-        if end - start >= 0.005 {
-            out.push_str(&format!("Dialogue: 0,{},{},Default,,0,0,0,,{text}\n", ass_time(start), ass_time(end)));
-        }
-    };
-    for cue in cues {
+    for (index, cue) in cues.iter().enumerate() {
+        let fades = cue_fades(cues, index);
+        let mut event = |start: f64, end: f64, text: String| {
+            if end - start >= 0.005 {
+                let fade = ass_fade(cue, fades, start, end);
+                out.push_str(&format!("Dialogue: 0,{},{},Default,,0,0,0,,{fade}{text}\n", ass_time(start), ass_time(end)));
+            }
+        };
         let lines: Vec<Vec<String>> = cue.lines.iter().map(|line| line.split(' ').map(ass_text).collect()).collect();
         let text = |active: Option<usize>| {
             let mut index = 0;
@@ -701,15 +728,28 @@ mod tests {
         assert_eq!(
             events,
             vec![
-                "Dialogue: 0,0:00:01.00,0:00:01.40,Default,,0,0,0,,{\\1a&H61&}{\\1c&H00F7A27A\\1a&H00&}Hello{\\1c&H00FFFFFF\\1a&H61&} (there)",
+                "Dialogue: 0,0:00:01.00,0:00:01.40,Default,,0,0,0,,{\\fade(255,0,0,0,120,400,400)}{\\1a&H61&}{\\1c&H00F7A27A\\1a&H00&}Hello{\\1c&H00FFFFFF\\1a&H61&} (there)",
                 "Dialogue: 0,0:00:01.40,0:00:02.10,Default,,0,0,0,,{\\1a&H61&}Hello {\\1c&H00F7A27A\\1a&H00&}(there){\\1c&H00FFFFFF\\1a&H61&}",
-                "Dialogue: 0,0:00:02.10,0:00:02.40,Default,,0,0,0,,Hello (there)",
+                "Dialogue: 0,0:00:02.10,0:00:02.40,Default,,0,0,0,,{\\fade(0,0,255,0,0,180,300)}Hello (there)",
             ]
         );
         let phrase = to_ass(&build_cues(&t, &[clip("a", 0.0, 3.0, 1.0)], CaptionStyle::Phrase), &look);
         assert_eq!(phrase.lines().filter(|l| l.starts_with("Dialogue:")).count(), 1);
     }
 
+    #[test]
+    fn ass_fades_continue_across_word_events_and_skip_joined_cue_edges() {
+        let cues = [
+            Cue { start: 1.0, end: 2.0, ..Cue::default() },
+            Cue { start: 2.0, end: 3.0, ..Cue::default() },
+        ];
+        let first = cue_fades(&cues, 0);
+        let next = cue_fades(&cues, 1);
+        assert_eq!(ass_fade(&cues[0], first, 1.0, 1.04), "{\\fade(255,170,170,0,40,40,40)}");
+        assert_eq!(ass_fade(&cues[0], first, 1.04, 1.2), "{\\fade(170,0,0,0,80,160,160)}");
+        assert_eq!(ass_fade(&cues[0], first, 1.8, 2.0), "");
+        assert_eq!(ass_fade(&cues[1], next, 2.0, 2.2), "");
+    }
 
     /// Words that share a start time (an engine's rounding) stay in one cue, so none is lost to
     /// a cue with no time to show.

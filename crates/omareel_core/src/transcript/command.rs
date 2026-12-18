@@ -101,17 +101,20 @@ pub fn export_subtitles(bundle: &str, output: &str) -> Result<usize, String> {
     let settings = project.as_ref().and_then(|p| p.captions.clone()).unwrap_or_default();
     let cues = captions::build_cues(&transcript, &clips, settings.style);
     let extension = Path::new(output).extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
-    let aspect = match (&project, crate::media_probe::probe_video(&qdir::file_path(bundle, "screen.mp4"))) {
-        (Some(project), Ok(info)) => crate::editor::aspect_ratio(project, info.width, info.height),
-        _ => 16.0 / 9.0,
-    };
-    let text = captions::subtitle_file(&extension, &cues, &captions::AssLook::themed(aspect, &settings))
-        .ok_or("subtitles must end in .srt, .vtt or .ass")?;
+    let text = captions::subtitle_file(&extension, &cues, || {
+        let (width, height) = crate::media_probe::probe_video(&qdir::file_path(bundle, "screen.mp4"))
+            .map_or((1920, 1080), |info| (info.width, info.height));
+        let aspect = project.as_ref().map_or(f64::from(width) / f64::from(height), |project| {
+            crate::editor::aspect_ratio(project, width, height)
+        });
+        captions::AssLook::themed(aspect, &settings)
+    })
+    .ok_or("subtitles must end in .srt, .vtt or .ass")?;
     crate::compat::qsavefile::save(output, text.as_bytes())?;
     Ok(cues.len())
 }
 
-/// `omareel export BUNDLE -o FILE.srt|FILE.vtt`: prints the file's path; the exit status.
+/// Prints the path of the exported subtitle file and returns the exit status.
 pub fn export_subtitles_command(bundle: &str, output: &str) -> i32 {
     match export_subtitles(bundle, output) {
         Ok(_) => {
@@ -161,5 +164,28 @@ mod tests {
         let text = std::fs::read_to_string(&vtt).unwrap();
         assert!(text.contains("\n00:00:03.000 --> 00:00:04.000\nagain\n"), "{text}");
         assert!(export_subtitles(&bundle, &dir.join("a.txt")).is_err());
+    }
+
+    #[test]
+    fn ass_uses_a_portrait_recordings_aspect_before_editing() {
+        use std::process::Command;
+        if !Command::new("ffmpeg").arg("-version").output().is_ok_and(|o| o.status.success()) {
+            eprintln!("skipped: no ffmpeg");
+            return;
+        }
+        let dir = TempDir::new("portrait-subtitles");
+        let bundle = dir.join("a.omareel");
+        std::fs::create_dir_all(&bundle).unwrap();
+        let screen = qdir::file_path(&bundle, "screen.mp4");
+        let status = Command::new("ffmpeg")
+            .args(["-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=s=90x160:d=1", "-c:v", "mpeg4", &screen])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        Transcript::default().save(&bundle).unwrap();
+        let out = dir.join("a.ass");
+        export_subtitles(&bundle, &out).unwrap();
+        let ass = std::fs::read_to_string(out).unwrap();
+        assert!(ass.contains("PlayResX: 608\nPlayResY: 1080\n"), "{ass}");
     }
 }

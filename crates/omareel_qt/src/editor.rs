@@ -1580,11 +1580,10 @@ impl qobject::Editor {
     fn save_subtitles(&self, format: &QString) -> QString {
         let Some(document) = self.document.as_ref() else { return QString::default() };
         let format = format.to_string();
-        let look = omareel_core::captions::AssLook::themed(
-            f64::from(document.output_width()) / f64::from(document.output_height()),
-            &document.captions(),
-        );
-        let Some(text) = omareel_core::captions::subtitle_file(&format, document.caption_cues(), &look) else {
+        let Some(text) = omareel_core::captions::subtitle_file(&format, document.caption_cues(), || {
+            let aspect = f64::from(document.output_width()) / f64::from(document.output_height());
+            omareel_core::captions::AssLook::themed(aspect, &document.captions())
+        }) else {
             return QString::default();
         };
         let video = document.default_export_path("mp4");
