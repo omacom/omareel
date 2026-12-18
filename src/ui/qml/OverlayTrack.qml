@@ -56,12 +56,13 @@ Item {
             readonly property int row: root.layout.rows[index] !== undefined ? Math.min(root.layout.rows[index], root.layout.count - 1) : 0
             readonly property bool selected: editor.selectedOverlayId === modelData.id
             readonly property color tint: modelData.kind === "blur" ? theme.record : theme.accent
+            readonly property real timeWidth: (modelData.outputEnd - modelData.outputStart) * root.pixelsPerSecond
             property bool gestureActive: false
             property real gestureX: 0
             property real gestureWidth: 0
             visible: modelData.outputStart >= 0 && modelData.outputEnd > modelData.outputStart
             x: gestureActive ? gestureX : Math.max(0, modelData.outputStart) * root.pixelsPerSecond
-            width: gestureActive ? gestureWidth : Math.max(14, (modelData.outputEnd - modelData.outputStart) * root.pixelsPerSecond)
+            width: gestureActive ? gestureWidth : Math.max(14, timeWidth)
             height: (root.height - (root.layout.count - 1) * 2) / root.layout.count
             y: row * (height + 2)
             z: selected ? 2 : 1
@@ -97,7 +98,8 @@ Item {
             MouseArea {
                 objectName: "overlayBody-" + block.modelData.id
                 anchors.fill: parent
-                anchors.leftMargin: 8; anchors.rightMargin: 8
+                anchors.leftMargin: Math.min(8, block.width / 3)
+                anchors.rightMargin: anchors.leftMargin
                 cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
                 property real pressTrackX
                 property real pressBlockX
@@ -116,7 +118,7 @@ Item {
                     if (!pressed) return
                     const trackX = mapToItem(root, mouse.x, mouse.y).x
                     moved = moved || Math.abs(trackX - pressTrackX) >= 2
-                    block.gestureX = Math.max(0, Math.min(editor.duration * root.pixelsPerSecond - block.width,
+                    block.gestureX = Math.max(0, Math.min(editor.duration * root.pixelsPerSecond - block.timeWidth,
                                                           pressBlockX + trackX - pressTrackX))
                 }
                 onReleased: {
@@ -145,6 +147,8 @@ Item {
                 // A click without a drag changes nothing: the block's drawn width is at least
                 // 14 px, more than a short item's own, so writing it back would lengthen it.
                 property bool moved: false
+                mouseArea.x: block.width >= 42 ? -6 : 0
+                mouseArea.width: Math.min(20, block.width / 3)
                 mouseArea.onPressed: mouse => {
                     moved = false
                     root.focusTarget.forceActiveFocus()
@@ -181,12 +185,14 @@ Item {
                 property real pressTrackX
                 property real pressWidth
                 property bool moved: false
+                mouseArea.x: Math.max(0, width - mouseArea.width)
+                mouseArea.width: Math.min(20, block.width / 3)
                 mouseArea.onPressed: mouse => {
                     moved = false
                     root.focusTarget.forceActiveFocus()
                     editor.selectedOverlayId = block.modelData.id
                     pressTrackX = mouseArea.mapToItem(root, mouse.x, mouse.y).x
-                    pressWidth = (block.modelData.outputEnd - block.modelData.outputStart) * root.pixelsPerSecond
+                    pressWidth = block.timeWidth
                     block.gestureX = block.x; block.gestureWidth = block.width
                     block.gestureActive = true
                 }
@@ -203,9 +209,10 @@ Item {
                     const item = block.modelData
                     // Just before the end, so the source time is the clip's, not the next one's.
                     const endOutput = (block.gestureX + block.gestureWidth) / root.pixelsPerSecond
-                    const end = item.anchor === "screen" ? root.itemTime(item, Math.max(0, endOutput - 1e-4)) + 1e-4 : endOutput
+                    const screen = item.anchor === "screen"
+                    const end = root.itemTime(item, screen ? Math.max(0, endOutput - 1e-4) : endOutput)
                     if (end >= 0)
-                        editor.updateOverlay(item.id, {end: end}, false)
+                        editor.updateOverlay(item.id, {end: screen ? end + 1e-4 : end}, false)
                 }
                 mouseArea.onCanceled: block.gestureActive = false
             }

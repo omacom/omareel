@@ -1167,13 +1167,23 @@ private slots:
         QVERIFY(lane->setProperty("pixelsPerSecond", 20.0));
         auto *right = find(QStringLiteral("overlayTrimHandle-") + id + QStringLiteral("-right-hit"));
         QVERIFY(right);
-        const QPoint edge = right->mapToScene(QPointF(5, right->height() / 2)).toPoint();
+        const QPoint edge = right->mapToScene(QPointF(right->width() / 2, right->height() / 2)).toPoint();
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, edge);
         QCOMPARE(field("end"), 0.8);
         QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, edge);
         QTest::mouseMove(window, edge + QPoint(4, 0), 20);
         QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, edge + QPoint(4, 0), 20);
         QVERIFY(qAbs(field("end") - 1.0) < 0.02);
+
+        QVERIFY(editor.updateOverlay(id, QVariantMap{{"end", 0.6}}, false));
+        body = find(QStringLiteral("overlayBody-") + id);
+        QVERIFY(body);
+        const QPoint shortCenter = body->mapToScene(QPointF(body->width() / 2, body->height() / 2)).toPoint();
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, shortCenter);
+        QTest::mouseMove(window, shortCenter + QPoint(60, 0), 20);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, shortCenter + QPoint(60, 0), 20);
+        QVERIFY(qAbs(field("end") - editor.duration()) < 0.02);
+        QVERIFY(qAbs(field("start") - (editor.duration() - 0.4)) < 0.02);
 
         const QString insert = m_temporary.filePath(QStringLiteral("overlay-insert.mp4"));
         QVERIFY(makeVideo(insert, QStringLiteral("testsrc2=size=320x240:rate=30"), 0.7));

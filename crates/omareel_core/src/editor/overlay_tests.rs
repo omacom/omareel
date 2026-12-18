@@ -168,6 +168,7 @@ fn changing_the_anchor_preserves_the_preview_position_during_a_zoom() {
     let mut qt = world.open(&world.bundle("editor.omareel"));
     let zoom_id = qt.run(|d| d.add_zoom_at(0.0, 2.0));
     assert!(qt.run(|d| d.set_zoom_level(&zoom_id, 2.0, false)));
+    assert!(qt.run(|d| d.set_zoom_target(&zoom_id, ZoomTarget::Point(0.5, 0.5))));
     let job = qt.document.motion_job().unwrap();
     qt.document.apply_motion(job.run());
     qt.seek(1.0);
@@ -179,8 +180,8 @@ fn changing_the_anchor_preserves_the_preview_position_during_a_zoom() {
     let expected_x = frame.x + frame.width * (zoom.cx + (rect.x - zoom.cx) * zoom.scale);
     assert!(qt.run(|d| d.update_overlay(&id, &patch(r#"{"anchor":"frame"}"#), false)));
     let converted = overlay(&qt, &id).rect;
-    assert!((converted.x - expected_x).abs() < 1e-6);
-    assert!((converted.width - rect.width * frame.width * zoom.scale).abs() < 1e-6);
+    assert!((converted.x - expected_x).abs() < 1e-6, "{converted:?} {expected_x} {zoom:?}");
+    assert!((converted.width - rect.width * frame.width * zoom.scale).abs() < 1e-6, "{converted:?} {frame:?} {zoom:?}");
     assert!(qt.run(|d| d.update_overlay(&id, &patch(r#"{"anchor":"screen"}"#), false)));
     let restored = overlay(&qt, &id).rect;
     assert!((restored.x - rect.x).abs() < 1e-6);
