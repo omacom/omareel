@@ -142,8 +142,11 @@ private slots:
     {
         QFETCH(bool, software);
         QFETCH(bool, drain);
-        if (software && QGuiApplication::platformName() != QLatin1String("offscreen")
-            && QQuickWindow::graphicsApi() != QSGRendererInterface::Software)
+        const bool softwareBackend =
+            QQuickWindow().rendererInterface()->graphicsApi() == QSGRendererInterface::Software;
+        if (!software && softwareBackend)
+            QSKIP("OpenGL readback needs the OpenGL scene graph");
+        if (software && !softwareBackend && QGuiApplication::platformName() != QLatin1String("offscreen"))
             QSKIP("The software grab needs the offscreen platform or software scene graph");
         const bool defaultAlpha = QQuickWindow::hasDefaultAlphaBuffer();
         QQuickWindow::setDefaultAlphaBuffer(true);
