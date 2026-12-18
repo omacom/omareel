@@ -102,9 +102,9 @@ pub fn target_and_interest_in(
     style: &ZoomStyle,
     crop: &RectF,
 ) -> (ZoomFrame, Option<ZoomInterest>) {
-    let Some((active, aim)) = aim_at(segments, samples, time) else { return (ZoomFrame::default(), None) };
     let width = crop.width.max(0.0001);
     let height = crop.height.max(0.0001);
+    let Some((active, aim)) = aim_at(segments, samples, time, width, height) else { return (ZoomFrame::default(), None) };
     let into = |p: PointF| PointF::new((p.x - crop.x) / width, (p.y - crop.y) / height);
     let out = |p: PointF| PointF::new(crop.x + p.x * width, crop.y + p.y * height);
     match aim {
@@ -126,7 +126,13 @@ pub fn target_and_interest_in(
     }
 }
 
-fn aim_at<'a>(segments: &'a [ZoomSegment], samples: &[CursorSample], time: f64) -> Option<(&'a ZoomSegment, Aim)> {
+fn aim_at<'a>(
+    segments: &'a [ZoomSegment],
+    samples: &[CursorSample],
+    time: f64,
+    width: f64,
+    height: f64,
+) -> Option<(&'a ZoomSegment, Aim)> {
     let mut active: Option<&ZoomSegment> = None;
     for segment in segments {
         if time >= segment.start && time <= segment.end && active.is_none_or(|a| segment.start > a.start) {
@@ -157,8 +163,8 @@ fn aim_at<'a>(segments: &'a [ZoomSegment], samples: &[CursorSample], time: f64) 
         return Some((active, Aim::Middle));
     };
 
-    let max_width = 0.5 / active.level;
-    let max_height = 0.7 / active.level;
+    let max_width = 0.5 * width / active.level;
+    let max_height = 0.7 * height / active.level;
     struct Group {
         start: f64,
         minimum: PointF,
@@ -241,6 +247,17 @@ mod tests {
         let second = target_at(&zooms, &samples, 2.1, &style);
         assert!(second.center.x > 0.6);
         assert_ne!(second.center, first.center);
+    }
+
+    #[test]
+    fn auto_groups_fit_a_narrow_crop() {
+        let zooms = [zoom(0.0, 2.0)];
+        let crop = RectF::new(0.5, 0.0, 0.25, 1.0);
+        let samples = [sample(0.0, 0.51, 0.5), sample(1.0, 0.73, 0.5)];
+        for sample in samples {
+            let (frame, _) = target_and_interest_in(&zooms, &samples, sample.time, &ZoomStyle::default(), &crop);
+            assert!((frame.center.x - sample.position.x).abs() <= crop.width / (2.0 * frame.scale));
+        }
     }
 
     #[test]
