@@ -108,6 +108,61 @@ class ExporterSmokeTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void drawsGradientOnFirstFrame_data()
+    {
+        QTest::addColumn<QJsonArray>("stops");
+        QTest::addColumn<QColor>("expected");
+        QTest::newRow("empty") << QJsonArray{} << QColor(96, 96, 96);
+        QTest::newRow("repeated-position") << QJsonArray{
+            QJsonArray{"#ff0000", 0.0},
+            QJsonArray{"#ff0000", 0.5},
+            QJsonArray{"#0000ff", 0.5},
+            QJsonArray{"#0000ff", 1.0},
+        } << QColor(62, 0, 193);
+    }
+
+    void drawsGradientOnFirstFrame()
+    {
+        QFETCH(QJsonArray, stops);
+        QFETCH(QColor, expected);
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString bundle = temporary.filePath(QStringLiteral("gradient.omareel"));
+        QVERIFY(QDir().mkpath(bundle));
+        QVERIFY(makeColourVideo(QStringLiteral("gray"), QDir(bundle).filePath(QStringLiteral("screen.mp4")), 1.0));
+        QFile capture(QDir(bundle).filePath(QStringLiteral("capture.json")));
+        QVERIFY(capture.open(QIODevice::WriteOnly));
+        capture.write(R"({"fps":30,"first_frame_us":0})");
+        capture.close();
+        QFile input(QDir(bundle).filePath(QStringLiteral("input.jsonl")));
+        QVERIFY(input.open(QIODevice::WriteOnly));
+        input.close();
+
+        QJsonObject project = ProjectJson::defaults(QStringLiteral("Gradient"), 1.0);
+        ProjectJson::set(project, {"background", "type"}, QStringLiteral("gradient"));
+        ProjectJson::set(project, {"background", "color"}, QStringLiteral("#242424"));
+        ProjectJson::set(project, {"background", "gradient", "angle"}, 180);
+        ProjectJson::set(project, {"background", "gradient", "stops"}, stops);
+        ProjectJson::set(project, {"frame", "padding"}, 0.2);
+        ProjectJson::set(project, {"frame", "shadow", "enabled"}, false);
+        ProjectJson::set(project, {"cursor", "visible"}, false);
+        ProjectJson::set(project, {"camera", "enabled"}, false);
+        QString error;
+        QVERIFY2(ProjectJson::save(project, QDir(bundle).filePath(QStringLiteral("project.json")), &error),
+                 qPrintable(error));
+
+        const QString output = temporary.filePath(QStringLiteral("gradient.mp4"));
+        QVERIFY2(exportBundle(bundle, output, &error), qPrintable(error));
+        // A vertical gradient across the frame diagonal is about 38% through at y=90.
+        const QColor actual = pixelAt(output, 0, 12, 90);
+        QVERIFY(actual.isValid());
+        const int tolerance = 12; // The export passes through H.264 and YUV before sampling.
+        QVERIFY2(qAbs(actual.red() - expected.red()) < tolerance
+                 && qAbs(actual.green() - expected.green()) < tolerance
+                 && qAbs(actual.blue() - expected.blue()) < tolerance,
+                 qPrintable(QStringLiteral("first frame: expected %1, got %2").arg(expected.name(), actual.name())));
+    }
+
     void padsOddDimensionsToEven()
     {
         QCOMPARE(paddedEvenSize(1367, 781), QSize(1368, 782));
