@@ -68,20 +68,25 @@ impl Document {
     pub(crate) fn clip_bounds(&mut self, index: i32) -> (f64, f64) {
         let clip = self.project.clips[index as usize].clone();
         if !clip.is_media() {
-            let (mut lower, mut upper) = self.timeline().recording_bounds(index, self.recording.source_duration);
-            // Paused time stays out: the edges stop at the pauses either side of the clip.
-            for &(start, end) in &self.recording.paused {
-                if end <= clip.in_ + 1e-6 {
-                    lower = lower.max(end);
-                }
-                if start >= clip.out - 1e-6 {
-                    upper = upper.min(start);
-                }
-            }
-            return (lower, upper);
+            return self.recording_clip_bounds(&self.timeline(), index);
         }
         let info = self.insert_info(&clip.media);
         (0.0, if info.is_valid() { info.duration } else { clip.out })
+    }
+
+    pub(crate) fn recording_clip_bounds(&self, timeline: &ClipTimeline, index: i32) -> (f64, f64) {
+        let clip = &self.project.clips[index as usize];
+        let (mut lower, mut upper) = timeline.recording_bounds(index, self.recording.source_duration);
+        // The preview and edit both stop at the pauses on either side of the clip.
+        for &(start, end) in &self.recording.paused {
+            if end <= clip.in_ + 1e-6 {
+                lower = lower.max(end);
+            }
+            if start >= clip.out - 1e-6 {
+                upper = upper.min(start);
+            }
+        }
+        (lower, upper)
     }
 
     /// `splitAtPlayhead()`: the clip at the playhead in two, unless that is within 0.1 s of its
@@ -257,9 +262,13 @@ impl Document {
         if self.project.clips[index as usize].is_media() || self.project.clips[other as usize].is_media() {
             return false;
         }
-        self.snapshot("");
         let first = index.min(other) as usize;
         let second = index.max(other) as usize;
+        let (from, to) = (self.project.clips[first].out, self.project.clips[second].in_);
+        if self.recording.paused.iter().any(|&(start, end)| start < to && end > from) {
+            return false;
+        }
+        self.snapshot("");
         self.project.clips[first].out = self.project.clips[second].out;
         self.project.clips.remove(second);
         self.selected_clip_id = self.project.clips[first].id.clone();

@@ -1775,6 +1775,35 @@ fn recording_marks_make_the_new_project_and_markers_edit() {
     assert_eq!((clip.in_, clip.out), (0.5, 1.4));
 }
 
+#[test]
+fn recording_pause_limits_trim_preview() {
+    let world = World::new("pause-trim-preview");
+    let bundle = world.bundle("paused.omareel");
+    std::fs::write(
+        format!("{bundle}/markers.jsonl"),
+        "{\"k\":\"pause\",\"t\":1500000}\n{\"k\":\"resume\",\"t\":2500000}\n",
+    )
+    .unwrap();
+    let qt = world.open(&bundle);
+    assert_eq!(number(&qt.clip(0), "upper"), 0.5);
+    assert_eq!(number(&qt.clip(1), "lower"), 1.5);
+}
+
+#[test]
+fn recording_pause_blocks_merge_across_the_gap() {
+    let world = World::new("pause-merge");
+    let bundle = world.bundle("paused.omareel");
+    std::fs::write(
+        format!("{bundle}/markers.jsonl"),
+        "{\"k\":\"pause\",\"t\":1500000}\n{\"k\":\"resume\",\"t\":2500000}\n",
+    )
+    .unwrap();
+    let mut qt = world.open(&bundle);
+    let id = qt.document.project().clips[0].id.clone();
+    assert!(!qt.run(|document| document.merge_clip(&id, 1)));
+    assert_eq!(qt.document.project().clips.len(), 2);
+}
+
 // A bundle without markers.jsonl opens as it always did, and its project has no markers key.
 #[test]
 fn bundles_without_marks_are_unchanged() {
