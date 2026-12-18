@@ -1752,6 +1752,12 @@ fn music_is_added_copied_and_undone() {
     std::fs::write(&text, b"text").unwrap();
     assert_eq!(qt.run(|d| d.set_music(&text)), Err("song.txt has no sound".into()));
     assert!(qt.document.music().is_none());
+
+    let long_name = format!("{}.ogg", "a".repeat(245));
+    let song = world.path(&long_name);
+    std::fs::write(&song, b"ogg").unwrap();
+    qt.run(|d| d.set_music(&song)).unwrap();
+    assert_eq!(std::fs::read(format!("{bundle}/media/{long_name}")).unwrap(), b"ogg");
 }
 
 #[test]

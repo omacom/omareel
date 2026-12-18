@@ -441,7 +441,7 @@ pub fn copy_into_media(source: &str, bundle_path: &str, fallback: &str) -> Resul
     // two copies writing one `.NAME.part` would mix.
     static COPIES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let copy = COPIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let partial = qdir::file_path(&media, &format!(".{}.{}-{copy}.part", free_name(), std::process::id()));
+    let partial = qdir::file_path(&media, &format!(".omareel-import-{}-{copy}.part", std::process::id()));
     clone_or_copy(source, &partial)?;
     // The other copy may have taken the name meanwhile: the next free one, then.
     for _ in 0..8 {
