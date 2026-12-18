@@ -666,6 +666,7 @@ impl qobject::RecordingBar {
                 return;
             }
             if !active && self.adopted {
+                let was_paused = self.paused;
                 {
                     let mut rust = self.as_mut().rust_mut();
                     rust.adopted = false;
@@ -678,6 +679,11 @@ impl qobject::RecordingBar {
                     rust.camera_record_requested = false;
                     rust.camera_stop_requested = false;
                     rust.stopping = false;
+                    rust.paused = false;
+                    rust.marks_sequence = 0;
+                }
+                if was_paused {
+                    self.as_mut().paused_changed();
                 }
                 self.as_mut().stopping_changed();
                 self.as_mut().capture_started_changed();
