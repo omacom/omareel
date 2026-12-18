@@ -123,6 +123,9 @@ private slots:
 
     void drawsGradientOnFirstFrame()
     {
+        if (QStandardPaths::findExecutable(QStringLiteral("ffmpeg")).isEmpty()
+            || QStandardPaths::findExecutable(QStringLiteral("ffprobe")).isEmpty())
+            QSKIP("ffmpeg/ffprobe unavailable");
         QFETCH(QJsonArray, stops);
         QFETCH(QColor, expected);
         QTemporaryDir temporary;
