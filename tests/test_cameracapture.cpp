@@ -660,6 +660,44 @@ private slots:
         QCOMPARE(late.error, QString());
         QCOMPARE(late.encoded, qint64(2));
         QCOMPARE(late.firstWrittenUs, qint64(66666));
+
+        bool ok = false;
+        const QByteArray pts = run("ffprobe", {"-v", "error", "-select_streams", "v:0", "-show_entries",
+                                               "packet=pts", "-of", "csv=p=0", latePath}, &ok);
+        QVERIFY(ok);
+        QCOMPARE(pts.split('\n').first(), QByteArray("0"));
+    }
+
+    void cameraStopWithEncoderCompletionQueued()
+    {
+        if (!haveFfmpeg()) QSKIP("ffmpeg is not installed");
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString timestampPath = directory.filePath("camera.ts");
+        CameraCapture capture({}, 720, directory.filePath("camera.mp4"), timestampPath);
+        QSignalSpy stopped(&capture, &CameraCapture::stopped);
+        capture.beginRecording();
+
+        const QSize size(64, 48);
+        QVideoFrame bad(std::make_unique<JpegTestBuffer>(QByteArray("invalid JPEG"), size));
+        capture.handleFrame(bad);
+        QVERIFY(capture.m_encoder);
+        const qint64 firstSubmittedUs = capture.m_timestamp.firstFrameUs();
+        QVERIFY(capture.m_encoder->submit(nv12Frame(size, 100), firstSubmittedUs + 100000));
+
+        // Finish the thread while the capture's event loop is still blocked in the test.
+        capture.m_encoder->requestStop();
+        QVERIFY(capture.m_encoder->wait(15000));
+        QCOMPARE(capture.m_encoder->error(), QString());
+        QCOMPARE(capture.m_encoder->firstWrittenOffsetUs(), qint64(100000));
+        capture.stop();
+        QCoreApplication::sendPostedEvents(&capture, QEvent::MetaCall);
+        QCOMPARE(stopped.size(), 1);
+
+        QFile file(timestampPath);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        file.readLine();
+        QCOMPARE(file.readLine().split('\t').first().toLongLong(), firstSubmittedUs + 100000);
     }
 
     void cameraNodesFollowSavedPaths()

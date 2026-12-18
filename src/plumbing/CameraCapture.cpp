@@ -624,12 +624,14 @@ void CameraCapture::stop()
     m_recordingFrames = false;
     m_startTimer->stop();
     if (m_camera) m_camera->stop();
-    if (m_encoder && m_encoder->isRunning()) m_encoder->requestStop();
+    // An encoder that already exited can still have its finished signal queued.
+    if (m_encoder) m_encoder->requestStop();
     else finishStop();
 }
 
 void CameraCapture::finishStop()
 {
+    m_stopping = true;
     // The video starts at the first frame the encoder wrote; frames before it that couldn't be
     // decoded were dropped, so the recorded first-frame time moves with it, keeping the webcam
     // in step with the screen.
@@ -645,7 +647,6 @@ void CameraCapture::finishStop()
         qWarning().noquote() << m_errorString;
         emit errorOccurred(m_errorString);
     }
-    m_stopping = true;
     m_recordingFrames = false;
     m_startTimer->stop();
     if (m_camera) m_camera->stop();

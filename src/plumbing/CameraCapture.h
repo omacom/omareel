@@ -19,6 +19,7 @@
 
 class QCamera;
 class QCameraDevice;
+class CameraCaptureTest;
 class QMediaCaptureSession;
 class QVideoSink;
 class QTimer;
@@ -180,6 +181,8 @@ signals:
     void stopped();
 
 private:
+    friend class ::CameraCaptureTest;
+
     void handleFrame(const QVideoFrame &frame);
     void finishStop();
     void fail(const QString &message);
