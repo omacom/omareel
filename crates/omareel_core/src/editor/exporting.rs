@@ -199,7 +199,7 @@ impl Document {
     /// recordings directory; empty for an unknown id.
     pub fn preset_export_path(&self, id: &str) -> String {
         presets::find(id).map_or_else(String::new, |preset| {
-            qdir::file_path(&omarchy_paths::recordings_directory(), &preset.file_name(&export_file_stem(&self.project.name)))
+            qdir::file_path(&omarchy_paths::recordings_directory(), &preset.file_name(&self.project.name))
         })
     }
 

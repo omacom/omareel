@@ -5,6 +5,7 @@
 //! ([`Document::apply_export_preset`](crate::editor::Document::apply_export_preset)).
 
 use crate::compat::qdir::{self, FileInfo};
+use crate::editor::export_file_stem;
 use crate::project::Project;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -103,6 +104,7 @@ pub fn ids() -> String {
 impl ExportPreset {
     /// The file name the preset suggests for a project called `name`: `<name>-<suffix>.<format>`.
     pub fn file_name(&self, name: &str) -> String {
+        let name = export_file_stem(name);
         format!("{name}-{}.{}", self.suffix, self.format)
     }
 
@@ -181,6 +183,15 @@ mod tests {
             assert_eq!(project_name(bundle), name, "{bundle}");
             assert!(default_output_path(bundle, gif).ends_with(&format!("/{name}-github.gif")), "{bundle}");
         }
+    }
+
+    #[test]
+    fn default_output_uses_the_project_name_as_one_file_component() {
+        let bundle = crate::compat::qdir::tests::TempDir::new("preset-name");
+        Project::defaults("Workshop/Demo", 1.0).save(&bundle.join("project.json")).unwrap();
+
+        let path = default_output_path(&bundle.0, find("shorts").unwrap());
+        assert_eq!(path, qdir::file_path(&crate::omarchy_paths::recordings_directory(), "Workshop-Demo-shorts.mp4"));
     }
 
     #[test]
