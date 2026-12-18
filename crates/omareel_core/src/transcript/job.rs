@@ -17,6 +17,7 @@ const HOLD_POLL: Duration = Duration::from_millis(500);
 /// How long the pipes may stay open after the command's group is gone (something that left the
 /// group may hold them); after that their output is given up on.
 const DRAIN: Duration = Duration::from_secs(2);
+const CHUNK_BYTES: usize = 64 * 1024;
 
 /// The process groups of the commands running for a job, so they can be killed from any thread
 /// (the editor kills them when it closes, without waiting for the job's thread).
@@ -126,15 +127,19 @@ pub struct Output {
     pub stderr: String,
 }
 
-fn reader(pipe: Option<impl Read + Send + 'static>, chunks: mpsc::Sender<Vec<u8>>) {
+fn reader(
+    pipe: Option<impl Read + Send + 'static>,
+    chunks: mpsc::SyncSender<(bool, Vec<u8>)>,
+    stderr: bool,
+) {
     let Some(mut pipe) = pipe else { return };
     std::thread::spawn(move || {
-        let mut buffer = vec![0u8; 64 * 1024];
+        let mut buffer = vec![0u8; CHUNK_BYTES];
         loop {
             match pipe.read(&mut buffer) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
-                    if chunks.send(buffer[..n].to_vec()).is_err() {
+                    if chunks.send((stderr, buffer[..n].to_vec())).is_err() {
                         break;
                     }
                 }
@@ -161,34 +166,34 @@ pub fn run_streaming(
     let mut child = command.spawn().map_err(|error| Stopped::Failed(format!("could not run {program}: {error}")))?;
     let group = child.id() as i32;
     control.children.add(group);
-    let (out_tx, out_rx) = mpsc::channel();
-    let (err_tx, err_rx) = mpsc::channel();
-    reader(child.stdout.take(), out_tx);
-    reader(child.stderr.take(), err_tx);
+    let (tx, rx) = mpsc::sync_channel(8);
+    reader(child.stdout.take(), tx.clone(), false);
+    reader(child.stderr.take(), tx, true);
     let deadline = timeout.map(|timeout| Instant::now() + timeout);
     let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+    let mut consume = |(is_stderr, chunk): (bool, Vec<u8>), wanted: bool| {
+        if is_stderr {
+            // Callers only need the final diagnostic, even for a chatty engine.
+            let discard = (stderr.len() + chunk.len()).saturating_sub(CHUNK_BYTES);
+            stderr.drain(..discard);
+            stderr.extend_from_slice(&chunk);
+        } else if wanted {
+            if keep {
+                stdout.extend_from_slice(&chunk);
+            }
+            return on_output(&chunk);
+        }
+        wanted
+    };
     let mut wanted = true;
     let mut next_hold_check = Instant::now() + HOLD_POLL;
     let mut stopped: Option<Stopped> = None;
-    let mut out_open = true;
     loop {
-        if out_open {
-            match out_rx.recv_timeout(POLL) {
-                // A command that streams without pause (ffmpeg decoding) still gets every check
-                // below after each chunk.
-                Ok(chunk) => {
-                    if wanted {
-                        if keep {
-                            stdout.extend_from_slice(&chunk);
-                        }
-                        wanted = on_output(&chunk);
-                    }
-                }
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => out_open = false,
-            }
-        } else {
-            std::thread::sleep(POLL);
+        match rx.recv_timeout(POLL) {
+            Ok(chunk) => wanted = consume(chunk, wanted),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => std::thread::sleep(POLL),
         }
         // Cancelling first: `Control::stop` may have killed the group already.
         if control.cancelled() {
@@ -217,20 +222,9 @@ pub fn run_streaming(
     // The group is gone, so the pipes close; wait a little for the rest of the output, but not
     // for something that left the group and still holds them.
     let drain_until = Instant::now() + DRAIN;
-    while wanted && out_open {
-        match out_rx.recv_timeout(drain_until.saturating_duration_since(Instant::now())) {
-            Ok(chunk) => {
-                if keep {
-                    stdout.extend_from_slice(&chunk);
-                }
-                wanted = on_output(&chunk);
-            }
-            Err(_) => break,
-        }
-    }
-    let mut stderr = Vec::new();
-    while let Ok(chunk) = err_rx.recv_timeout(drain_until.saturating_duration_since(Instant::now())) {
-        stderr.extend_from_slice(&chunk);
+    while Instant::now() < drain_until {
+        let Ok(chunk) = rx.recv_timeout(drain_until.saturating_duration_since(Instant::now())) else { break };
+        wanted = consume(chunk, wanted);
     }
     let code = if wanted { status.and_then(|status| status.code()).unwrap_or(-1) } else { 0 };
     Ok(Output { code, stdout, stderr: String::from_utf8_lossy(&stderr).into_owned() })
@@ -352,6 +346,16 @@ mod tests {
         let result = run_streaming(sh("yes"), Some(Duration::from_millis(300)), &Control::default(), false, |_| true);
         assert!(matches!(result, Err(Stopped::TimedOut)));
         assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn stderr_keeps_only_the_final_diagnostic() {
+        let command = sh("head -c 524288 /dev/zero >&2; echo final diagnostic >&2; echo result; exit 1");
+        let output = run(command, Some(Duration::from_secs(5)), &Control::default()).unwrap();
+        assert_eq!(output.code, 1);
+        assert_eq!(output.stdout, b"result\n");
+        assert_eq!(output.stderr.len(), 64 * 1024);
+        assert!(output.stderr.ends_with("final diagnostic\n"));
     }
 
     #[test]

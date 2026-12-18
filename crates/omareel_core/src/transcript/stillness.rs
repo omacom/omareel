@@ -134,6 +134,8 @@ pub fn check_windows(
             }
             let mut check = StillnessCheck::new(columns, rows);
             let mut pending: Vec<u8> = Vec::new();
+            let mut frames = 0;
+            let minimum_frames = ((to - from) * FPS).floor().max(2.0) as usize;
             let mut command = Command::new(&ffmpeg);
             command.args(["-nostdin", "-v", "error", "-ss", &format!("{from:.3}"), "-t", &format!("{:.3}", to - from)]);
             command.args(["-i", video, "-an", "-sn", "-vf"]);
@@ -153,6 +155,7 @@ pub fn check_windows(
                 let size = check.frame_size();
                 let mut used = 0;
                 while pending.len() - used >= size {
+                    frames += 1;
                     if !check.push(&pending[used..used + size]) {
                         return false;
                     }
@@ -167,10 +170,10 @@ pub fn check_windows(
                         let reason = output.stderr.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("");
                         return Err(format!("could not read the recording's video: {}", reason.trim()));
                     }
-                    if check.still() {
-                        found.still.push((start, end));
-                    } else {
+                    if !check.still() {
                         found.moving.push((start, end));
+                    } else if frames >= minimum_frames {
+                        found.still.push((start, end));
                     }
                     break;
                 }
@@ -253,8 +256,8 @@ mod tests {
             "-f", "lavfi", "-i", "color=c=0x202020:size=320x180:rate=60", "-t", "6", "-vf", filter, "-c:v", "libx264", "-g", "60",
             "-bf", "0", "-pix_fmt", "yuv420p", &video,
         ]);
-        let windows = [(0.0, 1.5), (1.8, 3.5), (4.0, 6.0)];
-        let check = check_windows(&video, &windows, 6.0, (320, 180, 1.0), &Control::default()).unwrap();
+        let windows = [(0.0, 1.5), (1.8, 3.5), (4.0, 6.0), (5.7, 7.5), (7.6, 9.0)];
+        let check = check_windows(&video, &windows, 9.0, (320, 180, 1.0), &Control::default()).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(check.still, vec![(0.0, 1.5), (4.0, 6.0)]);
         assert_eq!(check.moving, vec![(1.8, 3.5)]);

@@ -47,6 +47,7 @@ ColumnLayout {
         }
         EditorButton {
             visible: root.phase !== "analyzing" && root.phase !== "transcribing"
+            enabled: !editor.speechRunning
             text: editor.hasTranscript ? "Redo" : "Transcribe"
             onClicked: editor.transcribe()
         }

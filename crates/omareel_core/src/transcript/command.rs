@@ -96,15 +96,7 @@ pub fn export_subtitles(bundle: &str, output: &str) -> Result<usize, String> {
     let transcript = Transcript::load(bundle)?
         .ok_or_else(|| format!("{bundle} has no transcript yet; run `omareel transcribe {bundle}` first"))?;
     let cues = captions::build_cues(&transcript, &subtitle_clips(bundle)?);
-    let lower = output.to_lowercase();
-    let text = if lower.ends_with(".srt") {
-        captions::to_srt(&cues)
-    } else if lower.ends_with(".vtt") {
-        captions::to_vtt(&cues)
-    } else {
-        return Err("subtitles must end in .srt or .vtt".into());
-    };
-    crate::compat::qsavefile::save(output, text.as_bytes())?;
+    captions::write_subtitles(&cues, output)?;
     Ok(cues.len())
 }
 
