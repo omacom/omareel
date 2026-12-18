@@ -181,6 +181,8 @@ order, and output times refer to the timeline as it is when each one runs, so a 
 comes after it. Add `"timeline": "source"` to an operation to give recording times instead,
 which no edit moves.
 
+Omareel coordinates saves between the editor and `apply`. Retry a batch if another Omareel writer is busy or the project changed since the batch opened it. Other programs can write `project.json` independently, so finish their writes before running a batch.
+
 | Operation | Fields |
 | --- | --- |
 | `split` | `at` |

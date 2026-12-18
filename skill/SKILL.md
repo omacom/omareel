@@ -34,9 +34,7 @@ here needs a display.
 "warnings": [], "describe": {…}}`. `describe` is only there with `--describe`.
 Each result's `output_duration` is the video's length after that operation,
 not the amount cut. On failure the report is `{"ok": false, "error":
-"operation 2 (speed): …"}` and nothing is saved. If project.json changed while the
-operations ran (the editor saved), apply saves nothing and says so: run them
-again.
+"operation 2 (speed): …"}` and nothing is saved. If another Omareel writer is busy or `project.json` changed during the batch, `apply` saves nothing. Use `describe` to refresh the timeline before retrying.
 
 `omareel help` lists every command in this version. Commands exit 0 on
 success, 1 on failure, and 2 on a usage error (a wrong option or argument). `describe` and `apply` print JSON on stdout.
@@ -98,7 +96,7 @@ was cut).
 Rules the editor enforces, which `apply` reports as errors:
 - Zooms must not overlap, must cover at least a second of the recording, and
   need a `level` from 1 to 4.
-- Use output times inside the video (0 to `output.duration`). `edit-zoom` clamps output endpoints to that range before checking the resulting span.
+- Output times must be inside the video (0 to `output.duration`).
 - A clip can't be shorter than 0.1 s, and a cut can't remove all of the recording.
 - Speeds must be one of the allowed values.
 

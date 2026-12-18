@@ -6,25 +6,7 @@
 //! is when that operation runs (a cut moves everything after it). An operation with
 //! `"timeline": "source"` takes recording seconds instead, which no edit moves.
 //!
-//! | op | fields |
-//! | --- | --- |
-//! | `split` | `at` |
-//! | `delete` | `from`, `to` |
-//! | `trim` | `clip`, `in` and/or `out` (source seconds, or the inserted video's own) |
-//! | `remove-clip` | `clip` |
-//! | `merge` | `clip`, `with`: `next` or `previous` |
-//! | `move-clip` | `clip` (an inserted video), `direction`: `earlier` or `later` |
-//! | `reset-trims` | `clip` |
-//! | `speed` | `clip` or `at`, `speed` |
-//! | `layout` | `clip` or `at`, `layout` |
-//! | `fit` | `clip` or `at`, `fit` |
-//! | `insert` | `file`, `at` (default: the end) |
-//! | `zoom` | `from`, `to`, optional `level` (1–4, default 2), `target` (`"auto"` or `{x, y}` 0–1) |
-//! | `edit-zoom` | `id`, any of `from`, `to`, `level`, `target` |
-//! | `remove-zoom` | `id` |
-//! | `clear-zooms` | |
-//! | `regenerate-zooms` | |
-//! | `set` | `path` (dotted, as in describe's `settings`), `value` |
+//! The operation reference is in docs/USAGE.md.
 
 use super::{ms, source_span_outputs, source_time_outputs};
 use crate::compat::qdir;
@@ -84,14 +66,18 @@ fn source_timeline(op: &Object) -> Result<bool, String> {
     }
 }
 
+fn checked_output_time(document: &Document, key: &str, time: f64) -> Result<f64, String> {
+    if time < 0.0 || time > document.duration() + 1e-6 {
+        return Err(format!("\"{key}\" {time} is outside the video (0 to {})", ms(document.duration())));
+    }
+    Ok(time)
+}
+
 /// An output time from `key`, converting a source time (the first place it plays).
 fn output_time(document: &Document, op: &Object, key: &str) -> Result<f64, String> {
     let t = number(op, key)?;
     if !source_timeline(op)? {
-        if t < 0.0 || t > document.duration() + 1e-6 {
-            return Err(format!("\"{key}\" {t} is outside the video (0 to {})", ms(document.duration())));
-        }
-        return Ok(t);
+        return checked_output_time(document, key, t);
     }
     source_time_outputs(&document.project().clips, t)
         .first()
@@ -182,6 +168,8 @@ struct Run {
     warnings: Vec<String>,
     /// Videos copied into media/ by this run, removed again if it fails.
     copied: Vec<String>,
+    /// Media paths reserved by earlier inserts in this dry run.
+    planned: Vec<String>,
 }
 
 /// The edits of [`Document`] the operations use, refusing what the editor would refuse.
@@ -295,26 +283,21 @@ fn run_op(document: &mut Document, op: &Object, run: &mut Run) -> OpResult {
                 // What the import would find, without copying the video into the bundle.
                 match (job.probe_video)(&file) {
                     Ok(info) if info.is_valid() => ImportedInsert {
-                        path: crate::editor::planned_insert_path(&file, document.bundle_path()),
+                        path: crate::editor::planned_insert_path(&file, document.bundle_path(), &run.planned),
                         info,
-                        error: String::new(),
+                        ..ImportedInsert::default()
                     },
                     Ok(_) => return Err(format!("{file} has no video to insert")),
                     Err(error) => return Err(error),
                 }
             } else {
-                let media = qdir::file_path(document.bundle_path(), "media");
-                let before: Vec<String> = std::fs::read_dir(&media)
-                    .map(|entries| entries.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect())
-                    .unwrap_or_default();
-                let imported = job.run();
-                if let Some(name) = imported.path.strip_prefix("media/") {
-                    if !before.iter().any(|existing| existing == name) {
-                        run.copied.push(qdir::file_path(&media, name));
-                    }
-                }
-                imported
+                job.run()
             };
+            if run.dry_run {
+                run.planned.push(imported.path.clone());
+            } else if imported.created {
+                run.copied.push(qdir::file_path(document.bundle_path(), &imported.path));
+            }
             document.start_import(&file);
             document.finish_import(imported);
             if !document.import_error().is_empty() {
@@ -369,10 +352,10 @@ fn run_op(document: &mut Document, op: &Object, run: &mut Run) -> OpResult {
                     end = to.unwrap_or(end);
                 } else {
                     if let Some(from) = from {
-                        start = document.output_to_source(from);
+                        start = document.output_to_source(checked_output_time(document, "from", from)?);
                     }
                     if let Some(to) = to {
-                        end = zoom_source_end(document, to);
+                        end = zoom_source_end(document, checked_output_time(document, "to", to)?);
                     }
                 }
                 if !document.resize_zoom(&id, start, end) {
@@ -504,6 +487,13 @@ pub fn run_on(
                 let _ = std::fs::remove_file(copy);
             }
             failure(error)
+        };
+        // Hold the lock from conflict detection through save, so a long video copy
+        // does not block the editor from saving its own work.
+        let _lock = match document.try_project_lock() {
+            Ok(Some(lock)) => lock,
+            Ok(None) => return unsaved("could not lock project.json for editing; try again after the other writer finishes".into()),
+            Err(error) => return unsaved(error),
         };
         // The editor (or another apply) saved while these ran: saving now would throw its
         // edits away.
