@@ -314,11 +314,12 @@ impl ExportJob {
         let camera_enabled = camera_media.width > 0 && (project.camera.enabled || camera_full_frame);
         let motion = MotionTrack::build(media.duration, media.width, media.height, input.events(), &project, capture_fps);
         let keystrokes = KeystrokeTrack::build(input.events(), &project.keystrokes);
-        // Captions need a transcript; one that does not read leaves them out.
-        let captions = match (project.captions.as_ref().is_some_and(|c| c.enabled), crate::transcript::Transcript::load(&bundle)) {
-            (true, Ok(Some(transcript))) => crate::captions::build_cues(&transcript, &project.clips),
-            _ => Vec::new(),
-        };
+        let mut captions = Vec::new();
+        if project.captions.as_ref().is_some_and(|settings| settings.enabled) {
+            if let Some(transcript) = crate::transcript::Transcript::load(&bundle)? {
+                captions = crate::captions::build_cues(&transcript, &project.clips);
+            }
+        }
 
         let output = options.output_path.as_bytes();
         let gif = output.len() >= 4 && output[output.len() - 4..].eq_ignore_ascii_case(b".gif");
