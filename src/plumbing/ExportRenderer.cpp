@@ -192,6 +192,8 @@ bool ExportRenderer::renderFrame(const QImage &screen, const QImage &camera, con
             return false;
         }
     }
+    // Qt Quick can leave the default framebuffer bound after rendering.
+    m_fbo->bind();
     m_glExtra->glBindBuffer(GL_PIXEL_PACK_BUFFER, slot.buffer);
     m_glExtra->glReadPixels(0, 0, m_width, m_height, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     slot.frame = frame;
