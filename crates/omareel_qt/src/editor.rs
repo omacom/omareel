@@ -89,7 +89,7 @@ pub mod qobject {
             reframe: &mut QString,
         );
         #[cxx_name = "copyFileToClipboard"]
-        fn copy_file_to_clipboard(path: &QString);
+        fn copy_file_to_clipboard(path: &QString) -> bool;
         #[cxx_name = "softwareRendering"]
         fn software_rendering() -> bool;
         #[cxx_name = "copyToClipboard"]
@@ -1625,8 +1625,7 @@ impl qobject::Editor {
             Ok(()) => true,
             Err(error) => {
                 print_error(&format!("omareel: copying the file with wl-copy failed: {error}\n"));
-                qobject::copy_file_to_clipboard(path);
-                std::path::Path::new(&path.to_string()).is_file()
+                qobject::copy_file_to_clipboard(path)
             }
         }
     }

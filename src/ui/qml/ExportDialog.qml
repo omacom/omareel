@@ -468,10 +468,14 @@ Dialog {
                 onClicked: root.copied = editor.copyFile(root.successPath)
             }
             OmButton {
+                objectName: "copyPathButton"
                 visible: root.done
                 text: "Copy path"
                 font.pixelSize: theme.type.small
-                onClicked: editor.copyPath(root.successPath)
+                onClicked: {
+                    editor.copyPath(root.successPath)
+                    root.copied = false
+                }
             }
             Item { Layout.fillWidth: true }
             OmButton {

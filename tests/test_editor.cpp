@@ -3,10 +3,12 @@
 #include "omareel_qt/src/theme.cxxqt.h"
 #include "render/VideoDecoding.h"
 
+#include <QClipboard>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QMimeData>
 #include <QProcess>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -1348,6 +1350,22 @@ private slots:
         QVERIFY(sawFinishing);
         QVERIFY(!prematureCompletion);
         QCOMPARE(bar->property("value").toDouble(), 1.0);
+
+        auto *copyFile = object->findChild<QObject *>(QStringLiteral("copyFileButton"));
+        auto *copyPath = object->findChild<QObject *>(QStringLiteral("copyPathButton"));
+        QVERIFY(copyFile && copyPath);
+        const QByteArray waylandDisplay = qgetenv("WAYLAND_DISPLAY");
+        qputenv("WAYLAND_DISPLAY", "omareel-test-no-compositor");
+        const bool copied = QMetaObject::invokeMethod(copyFile, "clicked");
+        if (waylandDisplay.isNull()) qunsetenv("WAYLAND_DISPLAY");
+        else qputenv("WAYLAND_DISPLAY", waylandDisplay);
+        QVERIFY(copied);
+        QCOMPARE(copyFile->property("text").toString(), QStringLiteral("Copied"));
+        auto *clipboard = QGuiApplication::clipboard();
+        QCOMPARE(clipboard->mimeData()->urls(), QList<QUrl>{QUrl::fromLocalFile(output)});
+        QVERIFY(QMetaObject::invokeMethod(copyPath, "clicked"));
+        QCOMPARE(clipboard->text(), output);
+        QCOMPARE(copyFile->property("text").toString(), QStringLiteral("Copy"));
         Q_UNUSED(errors);
     }
 

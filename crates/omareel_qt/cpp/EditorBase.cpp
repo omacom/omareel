@@ -190,13 +190,16 @@ void EditorShims::copyToClipboard(const QString &text)
     if (QGuiApplication::clipboard()) QGuiApplication::clipboard()->setText(text);
 }
 
-void EditorShims::copyFileToClipboard(const QString &path)
+bool EditorShims::copyFileToClipboard(const QString &path)
 {
-    if (!QGuiApplication::clipboard()) return;
+    auto *clipboard = QGuiApplication::clipboard();
+    const QFileInfo file(path);
+    if (!clipboard || !file.isFile()) return false;
     auto *data = new QMimeData;
-    data->setUrls({QUrl::fromLocalFile(QFileInfo(path).absoluteFilePath())});
+    data->setUrls({QUrl::fromLocalFile(file.absoluteFilePath())});
     data->setText(path);
-    QGuiApplication::clipboard()->setMimeData(data);
+    clipboard->setMimeData(data);
+    return true;
 }
 
 void EditorShims::openFolder(const QString &directory)
