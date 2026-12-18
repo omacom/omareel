@@ -1780,8 +1780,16 @@ private slots:
     // With loudness normalisation the inserted video's sound is made with the program's gain
     // and played in place of its own, following the media player. Nothing plays here (seeks
     // only, at volume 0): the test makes no sound.
+    void insertedVideosPlayTheirCleanedSound_data()
+    {
+        QTest::addColumn<bool>("recordingHasAudio");
+        QTest::newRow("recording with audio") << true;
+        QTest::newRow("silent recording") << false;
+    }
+
     void insertedVideosPlayTheirCleanedSound()
     {
+        QFETCH(bool, recordingHasAudio);
         const QString bundle = m_temporary.filePath(QStringLiteral("cleaned-insert.omareel"));
         QVERIFY(QDir(bundle).mkpath(QStringLiteral("media")));
         QFile::copy(QDir(m_bundle).filePath(QStringLiteral("input.jsonl")), QDir(bundle).filePath(QStringLiteral("input.jsonl")));
@@ -1794,7 +1802,11 @@ private slots:
                 QStringLiteral("-c:a"), QStringLiteral("aac"), path});
             return process.waitForFinished(30000) && process.exitCode() == 0;
         };
-        QVERIFY(make(QStringLiteral("sine=f=300:sample_rate=48000,volume=0.02"), QDir(bundle).filePath(QStringLiteral("screen.mp4"))));
+        const QString screen = QDir(bundle).filePath(QStringLiteral("screen.mp4"));
+        if (recordingHasAudio)
+            QVERIFY(make(QStringLiteral("sine=f=300:sample_rate=48000,volume=0.02"), screen));
+        else
+            QVERIFY(makeVideo(screen, QStringLiteral("testsrc2=size=320x180:rate=30"), 3.0));
         QVERIFY(make(QStringLiteral("sine=f=500:sample_rate=48000,volume=0.05"), QDir(bundle).filePath(QStringLiteral("media/clip.mp4"))));
         QFile capture(QDir(bundle).filePath(QStringLiteral("capture.json")));
         QVERIFY(capture.open(QIODevice::WriteOnly));
@@ -1821,7 +1833,10 @@ private slots:
         editor.attachVideoOutput(&holder);
         QTRY_VERIFY_WITH_TIMEOUT(editor.playerMediaStatusForTests() >= QMediaPlayer::LoadedMedia, 15000);
         QTRY_COMPARE_WITH_TIMEOUT(editor.cleanAudioStatus(), QStringLiteral("ready"), 30000);
-        QTRY_VERIFY_WITH_TIMEOUT(editor.screenAudioSourceForTests().contains(QStringLiteral("audio-cleanup")), 10000);
+        if (recordingHasAudio)
+            QTRY_VERIFY_WITH_TIMEOUT(editor.screenAudioSourceForTests().contains(QStringLiteral("audio-cleanup")), 10000);
+        else
+            QVERIFY(editor.screenAudioSourceForTests().isEmpty());
         // Into the inserted clip: its cleaned sound loads and goes where its picture is.
         editor.seek(4.0);
         QTRY_VERIFY_WITH_TIMEOUT(editor.mediaAudioSourceForTests().contains(QStringLiteral("audio-cleanup")), 10000);

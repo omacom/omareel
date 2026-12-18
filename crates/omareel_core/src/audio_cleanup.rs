@@ -393,7 +393,7 @@ impl CleanAudioJob {
                 .trim_end_matches(',')
                 .to_owned()
         };
-        if denoise.is_some() || apply.is_some() {
+        if denoise.is_some() || (apply.is_some() && self.program.use_source_audio) {
             let how = format!("recording|{}|{}", self.settings.key(), apply.as_deref().unwrap_or(""));
             let output = qdir::file_path(directory, &cache_name(&self.fingerprint, &how, ".m4a"));
             self.render(&self.video_path, &chain("[0:a:0]", &[denoise.as_deref(), apply.as_deref()]), &output)?;

@@ -115,6 +115,7 @@ pub mod qobject {
         #[qproperty(f64, capture_scale, READ = capture_scale, CONSTANT)]
         #[qproperty(f64, fps, READ = fps, CONSTANT)]
         #[qproperty(bool, has_audio, READ = has_audio, CONSTANT)]
+        #[qproperty(bool, has_program_audio, READ = has_program_audio, NOTIFY = project_changed)]
         #[qproperty(bool, has_desktop_audio, READ = has_desktop_audio, CONSTANT)]
         #[qproperty(bool, has_microphone_audio, READ = has_microphone_audio, CONSTANT)]
         #[qproperty(bool, has_camera, READ = has_camera, CONSTANT)]
@@ -234,6 +235,7 @@ pub mod qobject {
         fn capture_scale(self: &Editor) -> f64;
         fn fps(self: &Editor) -> f64;
         fn has_audio(self: &Editor) -> bool;
+        fn has_program_audio(self: &Editor) -> bool;
         fn has_desktop_audio(self: &Editor) -> bool;
         fn has_microphone_audio(self: &Editor) -> bool;
         fn has_camera(self: &Editor) -> bool;
@@ -1040,6 +1042,10 @@ impl qobject::Editor {
 
     fn has_audio(&self) -> bool {
         self.document.as_ref().is_some_and(Document::has_audio)
+    }
+
+    fn has_program_audio(&self) -> bool {
+        self.document.as_ref().is_some_and(Document::has_program_audio)
     }
 
     fn has_desktop_audio(&self) -> bool {

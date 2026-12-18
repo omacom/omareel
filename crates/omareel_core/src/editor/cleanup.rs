@@ -34,7 +34,7 @@ use std::sync::Arc;
 /// Where the preview's cleaned sound stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CleanAudioStatus {
-    /// Cleanup is off (or the recording has no sound): the preview plays the recording.
+    /// Cleanup is off or has no applicable audio.
     Off,
     /// The cleaned sound for the current settings is being made.
     Preparing,
@@ -122,10 +122,15 @@ impl Document {
         self.recording.has_audio && self.recording.has_microphone_audio
     }
 
-    /// What the preview's cleaned sound is made with; `None` when cleanup does nothing for this
-    /// recording (off, no sound, or only denoising and no microphone).
+    /// Whether loudness controls apply to the recording or any inserted clip on the timeline.
+    pub fn has_program_audio(&self) -> bool {
+        self.recording.has_audio
+            || self.project.clips.iter().any(|clip| self.inserts.get(&clip.media).is_some_and(|info| info.audio))
+    }
+
+    /// What the preview's cleaned sound is made with; `None` when the program needs no cleanup.
     pub fn clean_settings(&self) -> Option<CleanSettings> {
-        if !self.recording.has_audio {
+        if !self.has_program_audio() {
             return None;
         }
         let cleanup = &self.project.audio.cleanup;
@@ -186,7 +191,7 @@ impl Document {
         let mut program = ProgramSound {
             clips: Vec::new(),
             insert_audio: Vec::new(),
-            use_source_audio: self.project.audio.desktop || self.project.audio.mic,
+            use_source_audio: self.recording.has_audio && (self.project.audio.desktop || self.project.audio.mic),
         };
         let mut inserts = Vec::new();
         let mut key = format!("{fingerprint}|{}", settings.key());
