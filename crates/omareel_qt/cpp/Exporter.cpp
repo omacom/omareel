@@ -3,6 +3,8 @@
 #include "ExportRenderer.h"
 #include "omareel_qt/src/theme.cxxqt.h"
 
+#include <QCoreApplication>
+#include <QEventLoop>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
@@ -110,6 +112,20 @@ bool Exporter::run(const ExportOptions &options, QString *error)
     const omareel::exporter::ExportOptions jobOptions{options.bundlePath, options.outputPath, options.fps,
         options.width, options.quality, options.gifFps, options.gifWidth, options.timing};
     if (!job->prepare(jobOptions, *m_cancel, *error)) return false;
+    // Loudness normalisation measures the sound first, a pass over all of it. Keep Cancel and the
+    // status responsive meanwhile.
+    const bool measuringLoudness = job->startLoudnessMeasure(*error);
+    if (measuringLoudness) {
+        emit measuring(0.0);
+        while (!job->loudnessDone()) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+            job->waitLoudness(20);
+            const double fraction = job->loudnessProgress();
+            if (fraction < 1.0) emit measuring(fraction);
+        }
+    } else if (!error->isEmpty()) {
+        return false;
+    }
     const omareel::exporter::Composition composition = job->composition();
     const int totalFrames = job->totalFrames();
 
@@ -137,6 +153,7 @@ bool Exporter::run(const ExportOptions &options, QString *error)
     // OMAREEL_EXPORT_RGBA=1 keeps the RGBA path, for comparing the two.
     job->setYuvScreen(!softwareRendering && qgetenv("OMAREEL_EXPORT_RGBA") != "1");
     if (!job->start(softwareRendering, *error)) return false;
+    if (measuringLoudness) emit measuring(1.0);
 
     QString pipelineError;
     const auto writeFrame = [&](QByteArray bytes) {
