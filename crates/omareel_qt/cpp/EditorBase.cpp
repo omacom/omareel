@@ -43,8 +43,8 @@ EditorBase::EditorBase(QObject *parent) : QObject(parent)
     m_playback.setPlayingQuery([this](PlaybackDriver::Player player) { return playerShouldPlay(player); });
     m_playback.setScreenRestQuery([this] { return screenRestPosition(); });
     connect(&m_playback, &PlaybackDriver::frameShown, this,
-            [this](PlaybackDriver::Player player, qint64 startTimeUs, bool live) {
-        handleFrameShown(player, startTimeUs, live);
+            [this](PlaybackDriver::Player player, qint64 startTimeUs, qint64 endTimeUs, bool live) {
+        handleFrameShown(player, startTimeUs, endTimeUs, live);
     });
     connect(&m_playback, &PlaybackDriver::mediaFrameReadyChanged, this, [this] { handleMediaFrameReady(); });
     connect(&m_playback, &PlaybackDriver::warmingChanged, this, [this] { handleWarmingChanged(); });

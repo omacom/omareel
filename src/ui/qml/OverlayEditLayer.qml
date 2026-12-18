@@ -19,8 +19,11 @@ Item {
     readonly property real zoomScale: editor.zoom.scale
     readonly property real originX: frameX + editor.zoom.cx * composition.videoWidth
     readonly property real originY: frameY + editor.zoom.cy * composition.videoHeight
+    readonly property var visibleItems: composition.screenCovered
+        ? editor.visibleOverlays.filter(item => item.anchor !== "screen")
+        : editor.visibleOverlays
     readonly property var selected: {
-        const items = editor.visibleOverlays
+        const items = root.visibleItems
         for (let i = 0; i < items.length; ++i)
             if (items[i].id === editor.selectedOverlayId) return items[i]
         return null
@@ -110,7 +113,7 @@ Item {
 
     // The overlay under a point: the topmost showing (later ones draw on top), cards last.
     function hitAt(x, y) {
-        const items = editor.visibleOverlays
+        const items = root.visibleItems
         let card = null
         for (let i = items.length - 1; i >= 0; --i) {
             const area = bounds(items[i])

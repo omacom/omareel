@@ -453,7 +453,7 @@ pub mod qobject {
         #[cxx_override]
         fn screen_rest_position(self: &Editor) -> i64;
         #[cxx_override]
-        fn handle_frame_shown(self: Pin<&mut Editor>, player: i32, start_time_us: i64, live: bool);
+        fn handle_frame_shown(self: Pin<&mut Editor>, player: i32, start_time_us: i64, end_time_us: i64, live: bool);
         #[cxx_override]
         fn handle_media_frame_ready(self: Pin<&mut Editor>);
         #[cxx_override]
@@ -2039,14 +2039,13 @@ impl qobject::Editor {
         self.document.as_ref().map_or(0, Document::screen_rest_ms)
     }
 
-    /// `handleFrameShown(player, startTimeUs, live)`: counts the screen's frames for the preview
-    /// stats, and anchors the playhead clock to a frame the active clip's player shows while
-    /// playing.
-    fn handle_frame_shown(mut self: Pin<&mut Self>, player: i32, start_time_us: i64, live: bool) {
+    /// Keeps preview redaction on the displayed frame and anchors the playhead clock during playback.
+    fn handle_frame_shown(mut self: Pin<&mut Self>, player: i32, start_time_us: i64, end_time_us: i64, live: bool) {
         let player = player_from_index(player);
         let cost = Instant::now();
         if player == Player::Screen {
             self.as_mut().rust_mut().preview_stats_frames += 1;
+            self.as_mut().edit(|document| document.set_preview_frame_span(start_time_us, end_time_us));
             self.as_mut().release_thumbnails();
         }
         if player != Player::Camera {

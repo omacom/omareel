@@ -78,6 +78,7 @@ bool PlaybackDriver::attachVideoOutput(Player which, QObject *output)
         if (m_videoSink) connect(m_videoSink, &QVideoSink::videoFrameChanged, this,
             [this](const QVideoFrame &frame) {
                 emit frameShown(Screen, frame.isValid() ? frame.startTime() : -1,
+                                frame.isValid() ? frame.endTime() : -1,
                                 !m_warmingPreview && !m_internalSeek);
                 if (m_warmingPreview) {
                     QTimer::singleShot(0, this, [this] {
@@ -102,6 +103,7 @@ bool PlaybackDriver::attachVideoOutput(Player which, QObject *output)
         if (m_cameraVideoSink) connect(m_cameraVideoSink, &QVideoSink::videoFrameChanged, this,
             [this](const QVideoFrame &frame) {
                 emit frameShown(Camera, frame.isValid() ? frame.startTime() : -1,
+                                frame.isValid() ? frame.endTime() : -1,
                                 !m_warmingCameraPreview && !m_internalSeek);
                 if (!m_warmingCameraPreview) return;
                 m_warmingCameraPreview = false;
@@ -118,7 +120,7 @@ bool PlaybackDriver::attachVideoOutput(Player which, QObject *output)
             m_mediaFrameReady = true;
             emit mediaFrameReadyChanged();
         }
-        emit frameShown(Media, frame.startTime(), !m_warmingMediaPreview && !m_internalSeek);
+        emit frameShown(Media, frame.startTime(), frame.endTime(), !m_warmingMediaPreview && !m_internalSeek);
         if (m_warmingMediaPreview) {
             QTimer::singleShot(0, this, [this] {
                 if (!m_warmingMediaPreview) return;

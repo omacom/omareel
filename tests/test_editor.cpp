@@ -1110,6 +1110,69 @@ private slots:
         QVERIFY(qAbs(tip - tail - 0.5) < 0.01);
     }
 
+    void scrubbingKeepsBlurOnTheDisplayedFrame()
+    {
+        Editor editor(plainBundle(QStringLiteral("scrub-blur.omareel")));
+        QVERIFY(editor.isValid());
+        QVideoSink sink;
+        QObject holder;
+        holder.setProperty("videoSink", QVariant::fromValue(&sink));
+        editor.attachVideoOutput(&holder);
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.loading(), 15000);
+        QVERIFY(!editor.addOverlay(QStringLiteral("blur"), 0.2, 0.7, QVariantMap{}).isEmpty());
+        editor.seek(0.45);
+        QTRY_VERIFY(sink.videoFrame().startTime() >= 350000 && sink.videoFrame().startTime() < 700000);
+        QCOMPARE(editor.property("visibleOverlays").toList().size(), 1);
+        const qint64 original = sink.videoFrame().startTime();
+
+        editor.beginScrub();
+        editor.scrubTo(1.5);
+        QVERIFY(qAbs(editor.position() - 1.5) < 0.01);
+        QCOMPARE(sink.videoFrame().startTime(), original);
+        QCOMPARE(editor.property("visibleOverlays").toList().size(), 1);
+
+        editor.endScrub();
+        QTRY_VERIFY(sink.videoFrame().startTime() >= 1200000);
+        QTRY_VERIFY(editor.property("visibleOverlays").toList().isEmpty());
+    }
+
+    void coveredScreenAnnotationsDoNotCatchDrags()
+    {
+        Editor editor(cameraBundle(QStringLiteral("hidden-annotations.omareel")));
+        QVERIFY(editor.isValid());
+        const QString id = editor.addOverlay(QStringLiteral("box"), 0, 1, QVariantMap{});
+        QVERIFY(!id.isEmpty());
+        const QString clipId = editor.clips().first().toMap().value("id").toString();
+        Theme theme;
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("editor"), &editor);
+        engine.rootContext()->setContextProperty(QStringLiteral("comp"), &editor);
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import Omareel
+            Main { width: 1200; height: 800; visible: true })", QUrl());
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        std::unique_ptr<QObject> object(component.create());
+        QVERIFY(object);
+        auto *layer = object->findChild<QQuickItem *>(QStringLiteral("overlayEditLayer"));
+        QVERIFY(layer);
+        QVariant area;
+        QVERIFY(QMetaObject::invokeMethod(layer, "bounds", Q_RETURN_ARG(QVariant, area),
+                                          Q_ARG(QVariant, editor.property("visibleOverlays").toList().first())));
+        const QPointF point = area.toRectF().center();
+        QVariant hit;
+        QVERIFY(QMetaObject::invokeMethod(layer, "hitAt", Q_RETURN_ARG(QVariant, hit),
+                                          Q_ARG(QVariant, point.x()), Q_ARG(QVariant, point.y())));
+        QCOMPARE(hit.toMap().value("id").toString(), id);
+        QVERIFY(editor.setClipLayout(clipId, QStringLiteral("camera")));
+        QCOMPARE(editor.previewLayout().value("cameraFull").toDouble(), 1.0);
+        QVERIFY(QMetaObject::invokeMethod(layer, "hitAt", Q_RETURN_ARG(QVariant, hit),
+                                          Q_ARG(QVariant, point.x()), Q_ARG(QVariant, point.y())));
+        QVERIFY(hit.toMap().isEmpty());
+        QVERIFY(layer->property("selected").toMap().isEmpty());
+    }
+
     // The Overlays lane: dragging a block moves a frame-anchored overlay along the output, its
     // length kept, as one undo step.
     void overlayLaneDragMovesInTime()

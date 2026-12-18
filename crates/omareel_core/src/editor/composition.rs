@@ -159,12 +159,30 @@ impl Document {
         items
     }
 
-    /// Whether the preview shows a blur region now: some recording that plays within
+    /// Update from the video sink even when the playback clock is paused or seeking.
+    pub fn set_preview_frame_span(&mut self, start_us: i64, end_us: i64) {
+        let start = start_us.max(0) as f64 / 1_000_000.0;
+        // When the sink cannot date a frame, keep the blur on any recording it could show.
+        let end = if start_us >= 0 && end_us > start_us { end_us as f64 / 1_000_000.0 } else { self.source_duration() };
+        let span = (start, end);
+        let before = self.preview_frame_span.replace(span);
+        if self.project.overlays.iter().any(|overlay| {
+            overlay.kind == "blur"
+                && (before.is_some_and(|span| frame_needs_blur(overlay, span)) != frame_needs_blur(overlay, span))
+        }) {
+            self.emit(super::Effect::CompositionChanged);
+        }
+    }
+
+    /// Whether the recording frame on display needs blur, or some recording that plays within
     /// [`overlay_track::PREVIEW_BLUR_PAD`] of output either side of the playhead falls in its
     /// span. The video presents its frames ahead of the overlays that follow them, and across
     /// a cut it may still show the other side's frame, so the region covers the frames either
     /// way.
     pub fn preview_blur_shown(&self, overlay: &crate::project::Overlay) -> bool {
+        if self.preview_frame_span.is_some_and(|span| frame_needs_blur(overlay, span)) {
+            return true;
+        }
         let pad = overlay_track::PREVIEW_BLUR_PAD;
         let (from, to) = (self.output_position - pad, self.output_position + pad);
         let mut start = 0.0;
@@ -208,4 +226,8 @@ impl Document {
             camera_visible: self.camera_visible(),
         }
     }
+}
+
+fn frame_needs_blur(overlay: &crate::project::Overlay, (start, end): (f64, f64)) -> bool {
+    start < overlay.end && end > overlay.start
 }
