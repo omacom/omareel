@@ -231,28 +231,23 @@ impl Document {
         })
     }
 
-    /// Files whose sound levels the preview and timeline need and nobody has asked for yet,
-    /// now marked as asked for: the music's (for its waveform) and, when it ducks, the
-    /// recording's and the inserted videos' with sound. Measure each with
-    /// [`crate::music::measure_levels`] and give it to [`Document::set_audio_levels`].
-    pub fn take_audio_levels_requests(&mut self) -> Vec<String> {
-        let Some(music) = self.project.music.as_ref() else { return Vec::new() };
-        let mut wanted: Vec<String> = Vec::new();
-        if let Some(path) = self.music_path() {
-            wanted.push(path);
+    /// Takes the next file the preview or timeline needs and marks it requested.
+    /// The music goes first, then the recording and inserts when ducking is enabled.
+    pub fn take_audio_levels_request(&mut self) -> Option<String> {
+        let duck = self.project.music.as_ref()?.duck;
+        if let Some(path) = self.music_path().filter(|path| self.music.levels_requested.insert(path.clone())) {
+            return Some(path);
         }
-        if music.duck {
-            if self.recording.has_audio {
-                wanted.push(self.video_path.clone());
-            }
-            for clip in &self.project.clips {
-                if clip.is_media() && self.inserts.get(&clip.media).is_some_and(|info| info.audio) {
-                    wanted.push(qdir::file_path(&self.recording.bundle_path, &clip.media));
-                }
-            }
+        if !duck {
+            return None;
         }
-        wanted.retain(|path| self.music.levels_requested.insert(path.clone()));
-        wanted
+        if self.recording.has_audio && self.music.levels_requested.insert(self.video_path.clone()) {
+            return Some(self.video_path.clone());
+        }
+        self.project.clips.iter()
+            .filter(|clip| clip.is_media() && self.inserts.get(&clip.media).is_some_and(|info| info.audio))
+            .map(|clip| qdir::file_path(&self.recording.bundle_path, &clip.media))
+            .find(|path| self.music.levels_requested.insert(path.clone()))
     }
 
     /// A file's measured sound levels (an empty set when it could not be measured).

@@ -1834,8 +1834,8 @@ fn music_playback_follows_the_output() {
     assert_eq!(qt.document.music_lane(4).unwrap(), (0.4, Vec::new()));
     // Ducking needs the recording's sound; this one has none, so there is nothing to measure
     // but the music.
-    assert_eq!(qt.document.take_audio_levels_requests(), vec![format!("{bundle}/media/loop.ogg")]);
-    assert!(qt.document.take_audio_levels_requests().is_empty());
+    assert_eq!(qt.document.take_audio_levels_request(), Some(format!("{bundle}/media/loop.ogg")));
+    assert_eq!(qt.document.take_audio_levels_request(), None);
     qt.document.set_audio_levels(&format!("{bundle}/media/loop.ogg"), crate::music::AudioLevels { rate: 10.0, rms: vec![0.2, 0.4, 0.1, 0.1, 0.1] });
     let (extent, waveform) = qt.document.music_lane(4).unwrap();
     assert_eq!(extent, 0.4);
@@ -1858,8 +1858,9 @@ fn music_ducks_under_the_recordings_sound_in_the_preview() {
     document.set_project_value("music.fadeIn", 0.0.into(), false);
     document.set_project_value("music.fadeOut", 0.0.into(), false);
     let screen = format!("{bundle}/screen.mp4");
-    let requests = document.take_audio_levels_requests();
-    assert!(requests.contains(&screen), "{requests:?}");
+    assert_eq!(document.take_audio_levels_request(), Some(format!("{bundle}/media/loop.ogg")));
+    assert_eq!(document.take_audio_levels_request().as_deref(), Some(screen.as_str()));
+    assert_eq!(document.take_audio_levels_request(), None);
     // Before the recording's levels are known the music plays at its own volume.
     assert_eq!(document.music_playback(1.5).unwrap().gain, 0.25);
     // Quiet for the first second, then a voice at -12 dBFS RMS.

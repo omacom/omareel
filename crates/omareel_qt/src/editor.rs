@@ -625,6 +625,7 @@ pub struct EditorRust {
     music_player_source: String,
     /// `OMAREEL_MUSIC_TRACE=1`: each music sync is written to stderr.
     music_trace: bool,
+    measuring_audio_levels: bool,
     /// What the `music` property was last made from, so it changes (and the timeline rebuilds
     /// the waveform) only when the lane does, not on every slider step.
     music_lane_key: String,
@@ -657,6 +658,7 @@ impl EditorRust {
             media_player_source: String::new(),
             music_player_source: String::new(),
             music_trace: std::env::var_os("OMAREEL_MUSIC_TRACE").is_some_and(|value| value == "1"),
+            measuring_audio_levels: false,
             music_lane_key: String::new(),
             pending_scrub_position: -1.0,
             loading: true,
@@ -916,26 +918,27 @@ impl qobject::Editor {
         });
     }
 
-    /// Measures the sound levels the music's waveform and the preview's ducking need, each file
-    /// once, off the GUI thread.
+    /// Measures one file at a time so decoded audio from several long clips cannot pile up.
     fn start_audio_levels(mut self: Pin<&mut Self>) {
-        let requests = match self.as_mut().rust_mut().document.as_mut() {
-            Some(document) => document.take_audio_levels_requests(),
-            None => return,
-        };
-        for path in requests {
-            let thread = self.qt_thread();
-            self.spawn(move || {
-                let levels = omareel_core::music::measure_levels(&path).unwrap_or_default();
-                let _ = thread.queue(move |mut editor| {
-                    if let Some(document) = editor.as_mut().rust_mut().document.as_mut() {
-                        document.set_audio_levels(&path, levels);
-                    }
-                    editor.as_mut().update_music_lane();
-                    editor.update_music();
-                });
-            });
+        if self.measuring_audio_levels {
+            return;
         }
+        let Some(path) = self.as_mut().rust_mut().document.as_mut().and_then(Document::take_audio_levels_request)
+            else { return };
+        self.as_mut().rust_mut().measuring_audio_levels = true;
+        let thread = self.qt_thread();
+        self.spawn(move || {
+            let levels = omareel_core::music::measure_levels(&path).unwrap_or_default();
+            let _ = thread.queue(move |mut editor| {
+                let mut rust = editor.as_mut().rust_mut();
+                rust.measuring_audio_levels = false;
+                if let Some(document) = rust.document.as_mut() {
+                    document.set_audio_levels(&path, levels);
+                }
+                editor.as_mut().update_music_lane();
+                editor.update_music();
+            });
+        });
     }
 
     /// A wallpaper picker thumbnail, generated off the GUI thread.
@@ -2042,7 +2045,6 @@ impl qobject::Editor {
         if self.music_player_source != playback.path {
             self.as_mut().rust_mut().music_player_source = playback.path.clone();
             self.as_mut().playback_load_music(&qstring(&playback.path));
-            self.as_mut().start_audio_levels();
         }
         let play = playing && playback.audible;
         if self.music_trace {
