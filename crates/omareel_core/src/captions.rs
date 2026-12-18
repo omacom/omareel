@@ -213,6 +213,19 @@ pub fn to_vtt(cues: &[Cue]) -> String {
     out
 }
 
+/// Writes subtitle cues in the format selected by the output extension.
+pub fn write_subtitles(cues: &[Cue], output: &str) -> Result<(), String> {
+    let lower = output.to_lowercase();
+    let text = if lower.ends_with(".srt") {
+        to_srt(cues)
+    } else if lower.ends_with(".vtt") {
+        to_vtt(cues)
+    } else {
+        return Err("subtitles must end in .srt or .vtt".into());
+    };
+    crate::compat::qsavefile::save(output, text.as_bytes())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
