@@ -73,10 +73,10 @@ public:
     bool mediaFrameReady() const { return m_mediaFrameReady; }
 
 signals:
-    // A frame a sink shows; startTimeUs is its time in the file, -1 for an empty frame. live is
+    // A frame a sink shows, with its start and end in file time, -1 when unavailable. live is
     // false while the driver runs or moves the player itself (a warm-up, or the seek that ends
     // one), when the frame says nothing about where playback is.
-    void frameShown(PlaybackDriver::Player player, qint64 startTimeUs, bool live);
+    void frameShown(PlaybackDriver::Player player, qint64 startTimeUs, qint64 endTimeUs, bool live);
     // The media sink shows its first frame of the file now loaded.
     void mediaFrameReadyChanged();
     // A warm-up of the screen or media player began or ended.

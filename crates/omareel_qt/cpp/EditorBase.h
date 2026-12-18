@@ -55,7 +55,7 @@ public:
     // std::int64_t, the type the Rust overrides have.
     virtual bool playerShouldPlay(int player) const = 0;
     virtual std::int64_t screenRestPosition() const = 0;
-    virtual void handleFrameShown(int player, std::int64_t startTimeUs, bool live) = 0;
+    virtual void handleFrameShown(int player, std::int64_t startTimeUs, std::int64_t endTimeUs, bool live) = 0;
     virtual void handleMediaFrameReady() = 0;
     virtual void handleWarmingChanged() = 0;
     virtual void handleMediaStatus(int player, int status) = 0;

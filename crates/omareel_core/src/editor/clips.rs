@@ -35,14 +35,20 @@ impl ImportJob {
 /// `visibleSourceSpan` in `deleteOutputRange`: the first and last recording time of a zoom
 /// that some recording clip still shows (infinities when none does).
 fn visible_source_span(zoom: &ZoomSegment, clips: &[Clip]) -> (f64, f64) {
+    visible_span(zoom.start, zoom.end, clips)
+}
+
+/// The first and last recording time of `start`..`end` that some recording clip still shows
+/// (infinities when none does).
+pub(crate) fn visible_span(span_start: f64, span_end: f64, clips: &[Clip]) -> (f64, f64) {
     let mut first = f64::INFINITY;
     let mut last = f64::NEG_INFINITY;
     for clip in clips {
         if clip.is_media() {
             continue;
         }
-        let start = cpp::max(zoom.start, clip.in_);
-        let end = cpp::min(zoom.end, clip.out);
+        let start = cpp::max(span_start, clip.in_);
+        let end = cpp::min(span_end, clip.out);
         if end - start <= 1e-9 {
             continue;
         }
@@ -93,6 +99,7 @@ impl Document {
         left.out = source;
         right.in_ = source;
         right.id = self.next_id("c");
+        self.clear_overlay_selection();
         self.selected_clip_id = right.id.clone();
         self.project.clips[i] = left;
         self.project.clips.insert(i + 1, right);
@@ -158,7 +165,12 @@ impl Document {
             return false;
         }
         self.snapshot("");
+        let clip = &self.project.clips[i];
+        let clip_start = self.timeline().output_time(index, clip.in_);
+        let clip_end = clip_start + (clip.out - clip.in_) / clip.speed;
+        self.cut_frame_overlays(clip_start, clip_end);
         self.project.clips.remove(i);
+        self.clear_overlay_selection();
         self.selected_clip_id = self.project.clips[i.min(self.project.clips.len() - 1)].id.clone();
         self.emit(Effect::Seek(cpp::min(self.output_position, self.duration())));
         self.changed(false);
@@ -205,6 +217,9 @@ impl Document {
     pub fn apply_delete_output_range(&mut self, cut: OutputCut) {
         let OutputCut { from, clips } = cut;
         self.snapshot("");
+        let removed = self.duration() - ClipTimeline::new(clips.clone()).total_duration();
+        self.cut_frame_overlays(from, from + removed);
+        self.cut_screen_overlays(&clips);
         let mut surviving = Vec::new();
         let mut zooms_changed = false;
         for zoom in &self.project.zooms {
@@ -227,6 +242,7 @@ impl Document {
             self.project.zooms = surviving;
         }
         let at = cpp::min(from, self.duration());
+        self.clear_overlay_selection();
         self.selected_clip_id = self.project.clips[self.clip_for_output(at).0 as usize].id.clone();
         self.selected_zoom_id.clear();
         self.selected_zoom_ids.clear();
@@ -252,6 +268,7 @@ impl Document {
         let second = index.max(other) as usize;
         self.project.clips[first].out = self.project.clips[second].out;
         self.project.clips.remove(second);
+        self.clear_overlay_selection();
         self.selected_clip_id = self.project.clips[first].id.clone();
         self.changed(false);
         self.emit(Effect::SelectionChanged);
@@ -352,6 +369,7 @@ impl Document {
         let other = index + if direction < 0 { -1 } else { 1 };
         self.snapshot("");
         self.project.clips.swap(index as usize, other as usize);
+        self.clear_overlay_selection();
         self.selected_clip_id = id.to_owned();
         self.changed(false);
         let start = self.timeline().output_time(other, self.project.clips[other as usize].in_);
@@ -442,6 +460,7 @@ impl Document {
             media: imported.path,
             ..Clip::default()
         };
+        self.clear_overlay_selection();
         self.selected_clip_id = insert.id.clone();
         self.project.clips.insert(insert_at, insert);
         self.selected_zoom_id.clear();

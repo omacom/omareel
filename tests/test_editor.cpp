@@ -1022,6 +1022,264 @@ private slots:
         QVERIFY(qAbs(editor.position() - .4) < .03);
     }
 
+    // Annotations: B adds a blur region at the playhead and selects it (the Annotate panel
+    // opens), a drag on the preview moves it as one undo step, and Delete removes it.
+    void annotationsAddMoveAndDeleteOnThePreview()
+    {
+        QFile::remove(QDir(m_bundle).filePath(QStringLiteral("project.json")));
+        Editor editor(m_bundle);
+        QVERIFY2(editor.isValid(), qPrintable(editor.errorString()));
+        Theme theme;
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("editor"), &editor);
+        engine.rootContext()->setContextProperty(QStringLiteral("comp"), &editor);
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import Omareel
+            Main { width: 1200; height: 800; visible: true })", QUrl());
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        std::unique_ptr<QObject> object(component.create());
+        auto *window = qobject_cast<QQuickWindow *>(object.get());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.loading(), 15000);
+        QVERIFY(editor.overlays().isEmpty());
+
+        QTest::keyClick(window, Qt::Key_B);
+        QTRY_COMPARE(editor.overlays().size(), 1);
+        const QVariantMap added = editor.overlays().first().toMap();
+        const QString id = added.value(QStringLiteral("id")).toString();
+        QCOMPARE(added.value(QStringLiteral("kind")).toString(), QStringLiteral("blur"));
+        QCOMPARE(added.value(QStringLiteral("anchor")).toString(), QStringLiteral("screen"));
+        QCOMPARE(editor.selectedOverlayId(), id);
+        QTRY_VERIFY(window->findChild<QQuickItem *>(QStringLiteral("overlayPanel")));
+        QTRY_VERIFY(window->findChild<QQuickItem *>(QStringLiteral("overlayTrack"))->isVisible());
+        QTRY_COMPARE(editor.property("visibleOverlays").toList().size(), 1);
+
+        auto *layer = window->findChild<QQuickItem *>(QStringLiteral("overlayEditLayer"));
+        QVERIFY(layer);
+        QVariant area;
+        QVERIFY(QMetaObject::invokeMethod(layer, "bounds", Q_RETURN_ARG(QVariant, area),
+                                          Q_ARG(QVariant, editor.property("visibleOverlays").toList().first())));
+        const QRectF bounds = area.toRectF();
+        QVERIFY(bounds.width() > 10);
+        const QPoint start = layer->mapToScene(bounds.center()).toPoint();
+        const double before = added.value(QStringLiteral("rect")).toMap().value(QStringLiteral("x")).toDouble();
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+        QTest::mouseMove(window, start + QPoint(20, 0), 20);
+        QTest::mouseMove(window, start + QPoint(40, 0), 20);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, start + QPoint(40, 0), 20);
+        const auto rectX = [&] {
+            return editor.overlays().first().toMap().value(QStringLiteral("rect")).toMap().value(QStringLiteral("x")).toDouble();
+        };
+        QTRY_VERIFY(rectX() > before + 0.02);
+        // The drag was one step: one undo puts it back, a second removes the overlay.
+        editor.undo();
+        QCOMPARE(rectX(), before);
+        editor.undo();
+        QVERIFY(editor.overlays().isEmpty());
+        editor.redo();
+        editor.redo();
+        QVERIFY(rectX() > before + 0.02);
+
+        editor.setSelectedOverlayId(id);
+        QTRY_VERIFY(!window->property("singleKeyShortcutsBlocked").toBool());
+        QTest::keyClick(window, Qt::Key_Delete);
+        QTRY_VERIFY(editor.overlays().isEmpty());
+        QVERIFY(editor.selectedOverlayId().isEmpty());
+
+        const QVariantMap arrowProps{
+            {"anchor", "frame"},
+            {"from", QVariantMap{{"x", 0.4}, {"y", 0.4}}},
+            {"to", QVariantMap{{"x", 0.9}, {"y", 0.6}}},
+        };
+        QVERIFY(!editor.addOverlay(QStringLiteral("arrow"), 0.0, 1.0, arrowProps).isEmpty());
+        QVariant arrowArea;
+        QVERIFY(QMetaObject::invokeMethod(layer, "bounds", Q_RETURN_ARG(QVariant, arrowArea),
+                                          Q_ARG(QVariant, editor.property("visibleOverlays").toList().first())));
+        const QPoint arrowStart = layer->mapToScene(arrowArea.toRectF().center()).toPoint();
+        const QPoint arrowEnd = layer->mapToScene(QPointF(layer->width() * 0.95, arrowArea.toRectF().center().y())).toPoint();
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, arrowStart);
+        QTest::mouseMove(window, arrowEnd, 20);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, arrowEnd, 20);
+        const auto arrow = editor.overlays().first().toMap();
+        const double tail = arrow.value("from").toMap().value("x").toDouble();
+        const double tip = arrow.value("to").toMap().value("x").toDouble();
+        QVERIFY(qAbs(tip - 1.0) < 0.01);
+        QVERIFY(qAbs(tip - tail - 0.5) < 0.01);
+    }
+
+    void scrubbingKeepsBlurOnTheDisplayedFrame()
+    {
+        Editor editor(plainBundle(QStringLiteral("scrub-blur.omareel")));
+        QVERIFY(editor.isValid());
+        QVideoSink sink;
+        QObject holder;
+        holder.setProperty("videoSink", QVariant::fromValue(&sink));
+        editor.attachVideoOutput(&holder);
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.loading(), 15000);
+        QVERIFY(!editor.addOverlay(QStringLiteral("blur"), 0.2, 0.7, QVariantMap{}).isEmpty());
+        editor.seek(0.45);
+        QTRY_VERIFY(sink.videoFrame().startTime() >= 350000 && sink.videoFrame().startTime() < 700000);
+        QCOMPARE(editor.property("visibleOverlays").toList().size(), 1);
+        const qint64 original = sink.videoFrame().startTime();
+
+        editor.beginScrub();
+        editor.scrubTo(1.5);
+        QVERIFY(qAbs(editor.position() - 1.5) < 0.01);
+        QCOMPARE(sink.videoFrame().startTime(), original);
+        QCOMPARE(editor.property("visibleOverlays").toList().size(), 1);
+
+        editor.endScrub();
+        QTRY_VERIFY(sink.videoFrame().startTime() >= 1200000);
+        QTRY_VERIFY(editor.property("visibleOverlays").toList().isEmpty());
+    }
+
+    void coveredScreenAnnotationsDoNotCatchDrags()
+    {
+        Editor editor(cameraBundle(QStringLiteral("hidden-annotations.omareel")));
+        QVERIFY(editor.isValid());
+        const QString id = editor.addOverlay(QStringLiteral("box"), 0, 1, QVariantMap{});
+        QVERIFY(!id.isEmpty());
+        const QString clipId = editor.clips().first().toMap().value("id").toString();
+        Theme theme;
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("editor"), &editor);
+        engine.rootContext()->setContextProperty(QStringLiteral("comp"), &editor);
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import Omareel
+            Main { width: 1200; height: 800; visible: true })", QUrl());
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        std::unique_ptr<QObject> object(component.create());
+        QVERIFY(object);
+        auto *layer = object->findChild<QQuickItem *>(QStringLiteral("overlayEditLayer"));
+        QVERIFY(layer);
+        QVariant area;
+        QVERIFY(QMetaObject::invokeMethod(layer, "bounds", Q_RETURN_ARG(QVariant, area),
+                                          Q_ARG(QVariant, editor.property("visibleOverlays").toList().first())));
+        const QPointF point = area.toRectF().center();
+        QVariant hit;
+        QVERIFY(QMetaObject::invokeMethod(layer, "hitAt", Q_RETURN_ARG(QVariant, hit),
+                                          Q_ARG(QVariant, point.x()), Q_ARG(QVariant, point.y())));
+        QCOMPARE(hit.toMap().value("id").toString(), id);
+        QVERIFY(editor.setClipLayout(clipId, QStringLiteral("camera")));
+        QCOMPARE(editor.previewLayout().value("cameraFull").toDouble(), 1.0);
+        QVERIFY(QMetaObject::invokeMethod(layer, "hitAt", Q_RETURN_ARG(QVariant, hit),
+                                          Q_ARG(QVariant, point.x()), Q_ARG(QVariant, point.y())));
+        QVERIFY(hit.toMap().isEmpty());
+        QVERIFY(layer->property("selected").toMap().isEmpty());
+
+        QVERIFY(editor.setClipLayout(clipId, QStringLiteral("default")));
+        const QVariantMap canvas{{"x", 0.0}, {"y", 0.0}, {"w", 1.0}, {"h", 1.0}};
+        const QString top = editor.addOverlay(QStringLiteral("text"), 0, 1, QVariantMap{{"rect", canvas}});
+        QVERIFY(!top.isEmpty());
+        QVERIFY(!editor.addOverlay(QStringLiteral("box"), 0, 1, QVariantMap{}).isEmpty());
+        QVERIFY(QMetaObject::invokeMethod(layer, "hitAt", Q_RETURN_ARG(QVariant, hit),
+                                          Q_ARG(QVariant, point.x()), Q_ARG(QVariant, point.y())));
+        QCOMPARE(hit.toMap().value("id").toString(), top);
+    }
+
+    // The Overlays lane: dragging a block moves a frame-anchored overlay along the output, its
+    // length kept, as one undo step.
+    void overlayLaneDragMovesInTime()
+    {
+        const QString bundle = plainBundle(QStringLiteral("overlay-lane.omareel"));
+        Editor editor(bundle);
+        QVERIFY(editor.isValid());
+        const QString id = editor.addOverlay(QStringLiteral("text"), 0.2, 0.8, QVariantMap{{QStringLiteral("text"), QStringLiteral("Hi")}});
+        QVERIFY(!id.isEmpty());
+
+        Theme theme;
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("editor"), &editor);
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQuick
+            import QtQuick.Window
+            import Omareel
+            Window {
+                width: 600; height: 80; visible: true
+                Item { id: focusItem; anchors.fill: parent }
+                OverlayTrack { objectName: "overlayLane"; anchors.fill: parent; pixelsPerSecond: 200; focusTarget: focusItem }
+            })", QUrl());
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        std::unique_ptr<QObject> object(component.create());
+        auto *window = qobject_cast<QQuickWindow *>(object.get());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        // Repeater delegates are visual children only.
+        std::function<QQuickItem *(QQuickItem *, const QString &)> findItem;
+        findItem = [&](QQuickItem *parent, const QString &name) -> QQuickItem * {
+            if (parent->objectName() == name) return parent;
+            for (QQuickItem *child : parent->childItems())
+                if (QQuickItem *match = findItem(child, name)) return match;
+            return nullptr;
+        };
+        const auto find = [&](const QString &name) { return findItem(window->contentItem(), name); };
+        QTRY_VERIFY(find(QStringLiteral("overlayBody-") + id));
+        auto *body = find(QStringLiteral("overlayBody-") + id);
+        const QPoint start = body->mapToScene(QPointF(body->width() / 2, body->height() / 2)).toPoint();
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+        QTest::mouseMove(window, start + QPoint(50, 0), 20);
+        QTest::mouseMove(window, start + QPoint(100, 0), 20);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, start + QPoint(100, 0), 20);
+        const auto field = [&](const char *key) { return editor.overlays().first().toMap().value(QLatin1String(key)).toDouble(); };
+        QTRY_VERIFY(qAbs(field("start") - 0.7) < 0.02);
+        QVERIFY(qAbs(field("end") - 1.3) < 0.02);
+        QCOMPARE(editor.selectedOverlayId(), id);
+        editor.undo();
+        QCOMPARE(field("start"), 0.2);
+
+        auto *lane = find(QStringLiteral("overlayLane"));
+        QVERIFY(lane);
+        QVERIFY(lane->setProperty("pixelsPerSecond", 20.0));
+        auto *right = find(QStringLiteral("overlayTrimHandle-") + id + QStringLiteral("-right-hit"));
+        QVERIFY(right);
+        const QPoint edge = right->mapToScene(QPointF(right->width() / 2, right->height() / 2)).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, edge);
+        QCOMPARE(field("end"), 0.8);
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, edge);
+        QTest::mouseMove(window, edge + QPoint(4, 0), 20);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, edge + QPoint(4, 0), 20);
+        QVERIFY(qAbs(field("end") - 1.0) < 0.02);
+
+        QVERIFY(editor.updateOverlay(id, QVariantMap{{"end", 0.6}}, false));
+        body = find(QStringLiteral("overlayBody-") + id);
+        QVERIFY(body);
+        const QPoint shortCenter = body->mapToScene(QPointF(body->width() / 2, body->height() / 2)).toPoint();
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, shortCenter);
+        QTest::mouseMove(window, shortCenter + QPoint(60, 0), 20);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, shortCenter + QPoint(60, 0), 20);
+        QVERIFY(qAbs(field("end") - editor.duration()) < 0.02);
+        QVERIFY(qAbs(field("start") - (editor.duration() - 0.4)) < 0.02);
+
+        const QString insert = m_temporary.filePath(QStringLiteral("overlay-insert.mp4"));
+        QVERIFY(makeVideo(insert, QStringLiteral("testsrc2=size=320x240:rate=30"), 0.7));
+        editor.seek(1.0);
+        editor.insertMedia(QUrl::fromLocalFile(insert));
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.importing(), 15000);
+        QCOMPARE(editor.clips().size(), 3);
+        const auto second = editor.clips().at(2).toMap();
+        QVERIFY(editor.trimClip(second.value("id").toString(), 1.5, second.value("out").toDouble()));
+        QVERIFY(lane->setProperty("pixelsPerSecond", 200.0));
+        const QString boxId = editor.addOverlay(QStringLiteral("box"), 0.2, 0.4, QVariantMap{});
+        QVERIFY(!boxId.isEmpty());
+        const QString boxName = QStringLiteral("overlayBody-") + boxId;
+        QTRY_VERIFY(find(boxName));
+        auto *box = find(boxName);
+        const QPoint boxCenter = box->mapToScene(QPointF(box->width() / 2, box->height() / 2)).toPoint();
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, boxCenter);
+        QTest::mouseMove(window, boxCenter + QPoint(200, 0), 20);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, boxCenter + QPoint(200, 0), 20);
+        const auto boxOverlay = editor.overlays().last().toMap();
+        QCOMPARE(boxOverlay.value("start").toDouble(), 0.2);
+        QCOMPARE(boxOverlay.value("end").toDouble(), 0.4);
+    }
+
     void zoomTrackRubberBandSelectsAndDeletesTwo()
     {
         QFile::remove(QDir(m_bundle).filePath(QStringLiteral("project.json")));
