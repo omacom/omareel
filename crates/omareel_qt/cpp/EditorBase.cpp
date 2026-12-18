@@ -169,11 +169,9 @@ bool EditorShims::zoomTarget(const QVariant &target, double &x, double &y)
     return false;
 }
 
-void EditorShims::exportSettings(const QVariantMap &settings, int &fps, int &height, QString &quality,
-    QString &aspect, QString &reframe)
+void EditorShims::exportSettings(const QVariantMap &settings, int &fps, int &height, QString &quality, QString &preset)
 {
-    aspect = settings.value(QStringLiteral("aspect")).toString();
-    reframe = settings.value(QStringLiteral("reframe")).toString();
+    preset = settings.value(QStringLiteral("preset")).toString();
     fps = settings.value(QStringLiteral("fps"), 0).toInt();
     quality = settings.value(QStringLiteral("quality")).toString();
     height = settings.value(QStringLiteral("height"), 0).toInt();

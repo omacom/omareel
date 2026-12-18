@@ -31,8 +31,6 @@ Dialog {
             if (presets[i].id === presetId) return presets[i]
         return null
     }
-    property string aspectValue: ""
-    property string reframeValue: ""
     property bool copied: false
     property var previewGrab: null
     property url previewUrl: ""
@@ -61,8 +59,6 @@ Dialog {
     function selectPreset(id) {
         presetId = id
         if (!preset) {
-            aspectValue = ""
-            reframeValue = ""
             selectFormat(editor.project.export.format || "mp4")
             return
         }
@@ -70,8 +66,6 @@ Dialog {
         heightValue = preset.height
         fpsValue = preset.fps
         qualityValue = preset.quality
-        aspectValue = preset.aspect
-        reframeValue = preset.reframe === "" ? "off" : preset.reframe
         outputPath = editor.presetExportPath(id)
         // A "must end in .gif" from the picker is about the last format, not this one.
         pickerError = ""
@@ -86,9 +80,10 @@ Dialog {
     }
     // Width over height of what this export makes.
     function canvasAspect() {
-        const parts = aspectValue.split(":")
+        const aspect = preset ? preset.aspect : ""
+        const parts = aspect.split(":")
         if (parts.length === 2) return Number(parts[0]) / Math.max(1, Number(parts[1]))
-        if (aspectValue === "auto")
+        if (aspect === "auto")
             return editor.sourceWidth * editor.project.crop.w / Math.max(1, editor.sourceHeight * editor.project.crop.h)
         return editor.outputWidth / Math.max(1, editor.outputHeight)
     }
@@ -493,9 +488,8 @@ Dialog {
                 icon.source: "qrc:/omareel/assets/icons/lucide/download.svg"
                 onClicked: {
                     root.pickerError = ""
-                    editor.exportTo(root.outputPath, {
-                        fps: root.fpsValue, height: root.heightValue, quality: root.qualityValue,
-                        aspect: root.aspectValue, reframe: root.reframeValue
+                    editor.exportTo(root.outputPath, root.preset ? { preset: root.presetId } : {
+                        fps: root.fpsValue, height: root.heightValue, quality: root.qualityValue
                     })
                 }
             }

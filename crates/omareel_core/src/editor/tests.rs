@@ -689,8 +689,7 @@ fn export_through_editor_api() {
             quality: "web-low".into(),
             gif_fps: 0,
             gif_width: 0,
-            aspect: String::new(),
-            reframe: String::new(),
+            preset: String::new(),
         }
     );
     // The project was saved first, and the output directory made.
@@ -1743,18 +1742,11 @@ fn reframe_and_export_presets() {
     assert_eq!(std::fs::read(&project_path).unwrap(), original);
 
     // A preset only changes the export it's used for...
-    let shorts = crate::export::presets::find("shorts").unwrap();
     assert!(qt.document.preset_export_path("shorts").ends_with("-shorts.mp4"));
     assert_eq!(qt.document.preset_export_path("nope"), "");
-    let settings = ExportDialogSettings {
-        fps: shorts.fps,
-        height: shorts.height,
-        quality: shorts.quality.into(),
-        aspect: shorts.aspect.into(),
-        reframe: shorts.reframe.into(),
-    };
+    let settings = ExportDialogSettings { preset: "shorts".into(), ..ExportDialogSettings::default() };
     let request = qt.run(|d| d.begin_export(&world.path("out/s.mp4"), &settings)).unwrap();
-    assert_eq!((request.width, request.aspect.as_str(), request.reframe.as_str()), (1080, "9:16", "follow"));
+    assert_eq!((request.preset.as_str(), request.width, request.fps), ("shorts", 0, 0));
     qt.run(|d| d.export_failed(""));
     assert_eq!(std::fs::read(&project_path).unwrap(), original);
     // ...unless it is saved into the project, as one undo step.

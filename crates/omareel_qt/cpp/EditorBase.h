@@ -125,8 +125,7 @@ QString textUrlPath(const QString &text);
 // missing).
 bool zoomTarget(const QVariant &target, double &x, double &y);
 // exportTo's settings, read with QVariant's conversions.
-void exportSettings(const QVariantMap &settings, int &fps, int &height, QString &quality, QString &aspect,
-    QString &reframe);
+void exportSettings(const QVariantMap &settings, int &fps, int &height, QString &quality, QString &preset);
 bool softwareRendering();
 void copyToClipboard(const QString &text);
 // The file as a text/uri-list (and its path as text) on Qt's clipboard, for when wl-copy can't.

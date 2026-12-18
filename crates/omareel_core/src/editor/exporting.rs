@@ -14,16 +14,14 @@ use crate::reframe;
 
 /// What `exportTo`'s `QVariantMap settings` hold, read as the C++ read them:
 /// `settings.value("fps", 0).toInt()`, `settings.value("height", 0).toInt()` and
-/// `settings.value("quality").toString()` (`QVariant::toInt` rounds a double). `aspect` and
-/// `reframe` ("follow" or "off"), when set, stand in for the project's for this export only, as
-/// an export preset chosen in the dialog sets them.
+/// `settings.value("quality").toString()` (`QVariant::toInt` rounds a double). A preset ID lets
+/// the exporter apply the same settings as the CLI.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ExportDialogSettings {
     pub fps: i32,
     pub height: i32,
     pub quality: String,
-    pub aspect: String,
-    pub reframe: String,
+    pub preset: String,
 }
 
 /// The `ExportOptions` `exportTo` gives the exporter (`timing` stays false).
@@ -36,8 +34,7 @@ pub struct ExportRequest {
     pub quality: String,
     pub gif_fps: i32,
     pub gif_width: i32,
-    pub aspect: String,
-    pub reframe: String,
+    pub preset: String,
 }
 
 /// The export properties (`exporting`, `exportProgress`, `exportFps`, `exportEtaSeconds`,
@@ -279,15 +276,13 @@ impl Document {
             output_path: FileInfo::new(path).absolute_file_path(),
             fps: settings.fps,
             quality: settings.quality.clone(),
-            aspect: settings.aspect.clone(),
-            reframe: settings.reframe.clone(),
+            preset: settings.preset.clone(),
             ..ExportRequest::default()
         };
         if settings.height > 0 {
-            let aspect = if settings.aspect.is_empty() { &self.project.aspect } else { &settings.aspect };
             request.width = q_round(
                 f64::from(settings.height)
-                    * output_aspect(aspect, self.recording.source_width, self.recording.source_height, &self.project.crop),
+                    * output_aspect(&self.project.aspect, self.recording.source_width, self.recording.source_height, &self.project.crop),
             );
         }
         if path.len() >= 4 && path.is_char_boundary(path.len() - 4) && path[path.len() - 4..].eq_ignore_ascii_case(".gif") {

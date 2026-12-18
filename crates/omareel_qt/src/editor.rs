@@ -85,8 +85,7 @@ pub mod qobject {
             fps: &mut i32,
             height: &mut i32,
             quality: &mut QString,
-            aspect: &mut QString,
-            reframe: &mut QString,
+            preset: &mut QString,
         );
         #[cxx_name = "copyFileToClipboard"]
         fn copy_file_to_clipboard(path: &QString) -> bool;
@@ -1565,15 +1564,13 @@ impl qobject::Editor {
         }
         self.as_mut().save_now();
         let path = qobject::text_url_path(path).to_string();
-        let (mut fps, mut height, mut quality, mut aspect, mut reframe) =
-            (0, 0, QString::default(), QString::default(), QString::default());
-        qobject::export_settings(settings, &mut fps, &mut height, &mut quality, &mut aspect, &mut reframe);
+        let (mut fps, mut height, mut quality, mut preset) = (0, 0, QString::default(), QString::default());
+        qobject::export_settings(settings, &mut fps, &mut height, &mut quality, &mut preset);
         let settings = ExportDialogSettings {
             fps,
             height,
             quality: quality.to_string(),
-            aspect: aspect.to_string(),
-            reframe: reframe.to_string(),
+            preset: preset.to_string(),
         };
         let request = {
             let mut rust = self.as_mut().rust_mut();
@@ -1594,9 +1591,9 @@ impl qobject::Editor {
                 gif_fps: request.gif_fps,
                 gif_width: request.gif_width,
                 timing: false,
-                preset: QString::default(),
-                aspect: qstring(&request.aspect),
-                reframe: qstring(&request.reframe),
+                preset: qstring(&request.preset),
+                aspect: QString::default(),
+                reframe: QString::default(),
             });
         }
     }
