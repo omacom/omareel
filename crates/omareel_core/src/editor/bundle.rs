@@ -202,6 +202,7 @@ pub struct Bundle {
     /// There was no `project.json`: the project is new, its zooms were generated, and it is
     /// dirty with the autosave timer running.
     pub new_project: bool,
+    pub(crate) project_stamp: Option<u64>,
 }
 
 /// `QFile::open(ReadOnly)` then `readAll()`, ignoring a read error after the open as Qt does.
@@ -260,6 +261,25 @@ pub fn camera_offset(capture: &Object) -> f64 {
 /// `Editor::loadBundle`, with the bundle path made absolute as the constructor made it. The
 /// error is `m_error` as the C++ left it (empty when ffprobe could not run).
 pub fn load_bundle(bundle_path: &str, probes: &Probes) -> Result<Bundle, String> {
+    load_bundle_with(bundle_path, probes, true)
+}
+
+/// What opening a bundle corrects in any project it reads: a timeline of inserted videos alone
+/// gets the recording back as its first clip, and audio the recording doesn't have is off.
+pub fn fit_project_to_recording(project: &mut Project, recording: &Recording) {
+    if project.clips.iter().all(Clip::is_media) {
+        project.clips.insert(
+            0,
+            Clip { id: "c1".into(), in_: 0.0, out: recording.source_duration, speed: 1.0, ..Clip::default() },
+        );
+    }
+    project.audio.desktop = project.audio.desktop && recording.has_desktop_audio;
+    project.audio.mic = project.audio.mic && recording.has_microphone_audio;
+}
+
+/// [`load_bundle`]; a project.json that needed migrating is written back only when
+/// `save_migration` (a read-only look, such as `omareel describe`, leaves the file alone).
+pub fn load_bundle_with(bundle_path: &str, probes: &Probes, save_migration: bool) -> Result<Bundle, String> {
     let bundle_path = qdir::absolute_path(bundle_path);
     let project_path = qdir::file_path(&bundle_path, "project.json");
     let video_path = qdir::file_path(&bundle_path, "screen.mp4");
@@ -313,24 +333,18 @@ pub fn load_bundle(bundle_path: &str, probes: &Probes) -> Result<Bundle, String>
         }
     }
     let new = !FileInfo::new(project_path.as_str()).is_file();
-    let mut project = if new {
-        new_project(
+    let (mut project, project_stamp) = if new {
+        (new_project(
             &bundle_project_name(&bundle_path),
             recording.source_duration,
             recording.camera.is_some(),
             &camera_capture,
-        )
+        ), None)
     } else {
-        let (project, result) = Project::load(&project_path);
-        result?;
-        project
+        let (project, stamp) = Project::load_with(&project_path, save_migration);
+        (project, Some(stamp?))
     };
-    if project.clips.iter().all(Clip::is_media) {
-        project.clips.insert(
-            0,
-            Clip { id: "c1".into(), in_: 0.0, out: recording.source_duration, speed: 1.0, ..Clip::default() },
-        );
-    }
+    fit_project_to_recording(&mut project, &recording);
     // A missing inserted video keeps its clip; it shows as missing and blocks export.
     let mut inserts = HashMap::new();
     for clip in &project.clips {
@@ -339,14 +353,12 @@ pub fn load_bundle(bundle_path: &str, probes: &Probes) -> Result<Bundle, String>
             inserts.insert(clip.media.clone(), info);
         }
     }
-    project.audio.desktop = project.audio.desktop && recording.has_desktop_audio;
-    project.audio.mic = project.audio.mic && recording.has_microphone_audio;
     let input = InputLog::load_bundle(&bundle_path, recording.source_duration)?;
     if new {
         let clicks: Vec<f64> = input.click_downs(true).iter().map(|click| click.time).collect();
         project.zooms = zoom_timeline::generate(&clicks, recording.source_duration);
     }
-    Ok(Bundle { recording, project, input, inserts, new_project: new })
+    Ok(Bundle { recording, project, input, inserts, new_project: new, project_stamp })
 }
 
 /// What `importInsert` brought into the bundle (`Editor::ImportedInsert`): the clip's media
@@ -356,6 +368,7 @@ pub struct ImportedInsert {
     pub path: String,
     pub info: VideoInfo,
     pub error: String,
+    pub created: bool,
 }
 
 /// `[^A-Za-z0-9 _.-]` replaced by `_`, one per character, as Editor.cpp's QRegularExpression
@@ -375,11 +388,41 @@ fn same_file_info(a: &str, b: &str) -> bool {
     a == b || FileInfo::new(a).canonical_file_path() == FileInfo::new(b).canonical_file_path()
 }
 
-/// `importInsert` (off the GUI thread in the C++): probes a video and brings it into the
-/// bundle's `media/` directory under a free name made from its own (unsafe characters as `_`,
-/// leading dots dropped, "clip" if nothing is left, the suffix lower-cased, then `-2`, `-3`...),
-/// copied through a hidden `.part` file. A video already in this bundle's `media/` is used where
-/// it is.
+/// Where [`import_insert`] would put `source`, relative to the bundle: the video itself when it
+/// already lies in `media/`, else a free name there (`clip.mp4`, then `clip-2.mp4`, ...).
+pub fn planned_insert_path(source: &str, bundle_path: &str, reserved: &[String]) -> String {
+    let media = qdir::file_path(bundle_path, "media");
+    let file = FileInfo::new(source);
+    if qdir::dir_exists(&media)
+        && same_file_info(&file.canonical_path(), &FileInfo::new(media.as_str()).canonical_file_path())
+        && !sanitized_media_path(&format!("media/{}", file.file_name())).is_empty()
+    {
+        return format!("media/{}", file.file_name());
+    }
+    format!("media/{}", free_media_name(&file, &media, reserved))
+}
+
+fn free_media_name(file: &FileInfo, media: &str, reserved: &[String]) -> String {
+    let mut base = replace_unsafe_name_characters(&file.complete_base_name());
+    base = base.trim_start_matches('.').to_owned();
+    if base.is_empty() {
+        base = "clip".into();
+    }
+    let suffix = file.suffix();
+    let suffix = if suffix.is_empty() { String::new() } else { format!(".{}", qstring::to_lower(&suffix)) };
+    let mut name = format!("{base}{suffix}");
+    // `base` holds no '%', so the C++'s chained QString::arg is plain formatting.
+    let mut n: i32 = 2;
+    while qdir::dir_contains(media, &name)
+        || reserved.iter().any(|path| path.strip_prefix("media/") == Some(name.as_str()))
+    {
+        name = format!("{base}-{n}{suffix}");
+        n = n.wrapping_add(1);
+    }
+    name
+}
+
+/// Probes and copies a video into the bundle, reusing it in place if it already lives in `media/`.
 pub fn import_insert(source: &str, bundle_path: &str, probe_video: &dyn Fn(&str) -> Result<VideoInfo, String>) -> ImportedInsert {
     let mut result = ImportedInsert::default();
     match probe_video(source) {
@@ -406,21 +449,8 @@ pub fn import_insert(source: &str, bundle_path: &str, probe_video: &dyn Fn(&str)
         result.error = qstring::arg("Could not create %1", &media);
         return result;
     }
-    let mut base = replace_unsafe_name_characters(&file.complete_base_name());
-    base = base.trim_start_matches('.').to_owned();
-    if base.is_empty() {
-        base = "clip".into();
-    }
-    let suffix = file.suffix();
-    let suffix = if suffix.is_empty() { String::new() } else { format!(".{}", qstring::to_lower(&suffix)) };
-    let mut name = format!("{base}{suffix}");
-    // `base` holds no '%', so the C++'s chained QString::arg is plain formatting.
-    let mut n: i32 = 2;
-    while qdir::dir_contains(&media, &name) {
-        name = format!("{base}-{n}{suffix}");
-        n = n.wrapping_add(1);
-    }
-    let partial = qdir::file_path(&media, &format!(".{name}.part"));
+    let name = free_media_name(&file, &media, &[]);
+    let partial = qdir::file_path(&media, &format!(".{}.part", super::random_uuid()));
     if let Err(error) = clone_or_copy(source, &partial) {
         result.error = error;
         return result;
@@ -431,6 +461,7 @@ pub fn import_insert(source: &str, bundle_path: &str, probe_video: &dyn Fn(&str)
         return result;
     }
     result.path = format!("media/{name}");
+    result.created = true;
     result
 }
 
@@ -671,7 +702,7 @@ mod tests {
         std::fs::set_permissions(&demo, std::fs::Permissions::from_mode(0o640)).unwrap();
 
         let first = import_insert(&demo, &bundle, &fixed_probe(video()));
-        assert_eq!(first, ImportedInsert { path: "media/My Demo.mp4".into(), info: video(), error: String::new() });
+        assert_eq!(first, ImportedInsert { path: "media/My Demo.mp4".into(), info: video(), error: String::new(), created: true });
         let copied = format!("{bundle}/media/My Demo.mp4");
         assert_eq!(std::fs::read(&copied).unwrap(), b"video bytes");
         let second = import_insert(&demo, &bundle, &fixed_probe(video()));
@@ -684,6 +715,7 @@ mod tests {
 
         // A video already in the bundle's media/ is used where it is.
         let again = import_insert(&copied, &bundle, &fixed_probe(video()));
+        assert!(!again.created);
         assert_eq!(again.path, "media/My Demo.mp4");
 
         // Unsafe characters, leading dots and an empty name.

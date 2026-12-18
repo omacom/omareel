@@ -1,7 +1,7 @@
 //! The document itself: the project, its history and selection, the output position and
 //! playback range, and the operations on them that are not about clips, zooms or presets.
 
-use super::bundle::{aspect_ratio, load_bundle, Bundle, CameraRecording, Probes, ProbeVideo, Recording, VideoInfo};
+use super::bundle::{aspect_ratio, fit_project_to_recording, load_bundle_with, Bundle, CameraRecording, Probes, ProbeVideo, Recording, VideoInfo};
 use super::history::History;
 use super::ids::random_uuid;
 use super::thumbnails::{Thumbnails, WallpaperCache};
@@ -127,6 +127,20 @@ pub struct Document {
     pub(crate) cache_location: Option<String>,
     pub(crate) new_id: Box<dyn FnMut() -> String + Send>,
     pub(crate) effects: RefCell<Vec<Effect>>,
+    /// `project.json` as last read or written here ([`Document::reload_if_changed_on_disk`]).
+    disk_stamp: Option<u64>,
+}
+
+/// What [`Document::reload_if_changed_on_disk`] found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiskChange {
+    /// project.json is as this document last read or wrote it, or says the same.
+    Unchanged,
+    /// Another program's project was taken in.
+    Reloaded,
+    /// project.json changed but doesn't parse (half written, or a typo): it is left alone and
+    /// read again once it changes.
+    Unreadable,
 }
 
 /// The recording [`Document::preload`] is opening, and its path.
@@ -176,8 +190,20 @@ impl Document {
 
     /// [`Document::open`] with the standard locations given (for tests).
     pub fn open_with(bundle_path: &str, probes: &Probes, locations: Locations) -> Result<Document, String> {
-        let Bundle { recording, project, input, inserts, new_project } = load_bundle(bundle_path, probes)?;
+        Document::open_bundle(bundle_path, probes, locations, true)
+    }
+
+    /// [`Document::open`] for a look that must not write: a project.json that needs migrating
+    /// is migrated in memory only (until something saves).
+    pub fn open_read_only(bundle_path: &str, probes: &Probes) -> Result<Document, String> {
+        Document::open_bundle(bundle_path, probes, Locations::default(), false)
+    }
+
+    fn open_bundle(bundle_path: &str, probes: &Probes, locations: Locations, save_migration: bool) -> Result<Document, String> {
+        let Bundle { recording, project, input, inserts, new_project, project_stamp } =
+            load_bundle_with(bundle_path, probes, save_migration)?;
         let mut document = Document::new(recording, project, input, inserts, probes.video.clone());
+        document.disk_stamp = project_stamp;
         document.config_location = locations.config;
         document.cache_location = locations.cache;
         if new_project {
@@ -235,6 +261,7 @@ impl Document {
             cache_location: None,
             new_id: Box::new(random_uuid),
             effects: RefCell::new(Vec::new()),
+            disk_stamp: None,
         }
     }
 
@@ -619,16 +646,22 @@ impl Document {
     /// `changed(motion)`: the project changed. The keystroke pills are rebuilt here; the rest is
     /// queued.
     pub(crate) fn changed(&mut self, motion: bool) {
+        self.project_changed(motion, true);
+    }
+
+    fn project_changed(&mut self, motion: bool, dirty: bool) {
         self.project_map_revision += 1;
         self.keystroke_track = KeystrokeTrack::build(self.input.events(), &self.project.keystrokes);
         let (volume, muted) = self.screen_audio();
         self.emit(Effect::SetScreenAudio { volume, muted });
         self.emit(Effect::UpdateInsertAudio);
-        if !self.dirty {
-            self.dirty = true;
+        if self.dirty != dirty {
+            self.dirty = dirty;
             self.emit(Effect::DirtyChanged);
         }
-        self.emit(Effect::StartAutosaveTimer);
+        if dirty {
+            self.emit(Effect::StartAutosaveTimer);
+        }
         self.emit(Effect::ProjectChanged);
         self.emit(Effect::DurationChanged);
         self.emit(Effect::OutputSizeChanged);
@@ -650,7 +683,7 @@ impl Document {
     /// `restore(json)`: the project from an undo step, a selected clip that is gone replaced by
     /// the clip at the playhead, zoom selections that are gone dropped, and a seek to where the
     /// playhead now falls.
-    fn restore(&mut self, json: &Object) {
+    fn restore(&mut self, json: &Object, dirty: bool) {
         self.project = Project::from_json(json);
         if !self.selected_clip_id.is_empty() && self.clip_index(&self.selected_clip_id) < 0 {
             self.selected_clip_id = if self.project.clips.is_empty() {
@@ -666,7 +699,7 @@ impl Document {
         if self.zoom_index(&self.selected_zoom_id) < 0 {
             self.selected_zoom_id = self.selected_zoom_ids.first().cloned().unwrap_or_default();
         }
-        self.changed(true);
+        self.project_changed(true, dirty);
         if !self.project.clips.is_empty() {
             self.emit(Effect::Seek(cpp::min(self.output_position, self.duration())));
         }
@@ -677,7 +710,7 @@ impl Document {
         let Some(value) = self.history.undo.pop() else { return };
         self.history.redo.push(self.project.to_json());
         self.end_coalesced_edit();
-        self.restore(&value);
+        self.restore(&value, true);
         self.emit(Effect::HistoryChanged);
     }
 
@@ -685,15 +718,18 @@ impl Document {
     pub fn redo(&mut self) {
         let Some(value) = self.history.redo.pop() else { return };
         self.history.undo.push(self.project.to_json());
-        self.restore(&value);
+        self.restore(&value, true);
         self.emit(Effect::HistoryChanged);
     }
 
     /// `saveNow()`: writes `project.json`; a failure is reported with `errorOccurred`.
     pub fn save_now(&mut self) -> bool {
-        if let Err(error) = self.project.save(&self.project_path) {
-            self.emit(Effect::ErrorOccurred(error));
-            return false;
+        match self.project.save_stamped(&self.project_path) {
+            Ok(stamp) => self.disk_stamp = Some(stamp),
+            Err(error) => {
+                self.emit(Effect::ErrorOccurred(error));
+                return false;
+            }
         }
         if self.dirty {
             self.dirty = false;
@@ -701,6 +737,59 @@ impl Document {
         }
         self.emit(Effect::Autosaved(self.project_path.clone()));
         true
+    }
+
+    /// Takes in a `project.json` another program wrote (`omareel apply`, an agent, a text
+    /// editor) since this document last read or saved it, as one undoable edit: the project as
+    /// it stood here, unsaved changes included, becomes the undo step. Returns whether anything
+    /// changed. A file that doesn't parse is left for its writer to finish and read once it
+    /// changes again. The project gets the corrections opening a bundle makes
+    /// ([`fit_project_to_recording`]), so it matches what `omareel describe` shows.
+    pub fn reload_if_changed_on_disk(&mut self) -> DiskChange {
+        let bytes = match std::fs::read(&self.project_path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && self.disk_stamp.is_none() => {
+                return DiskChange::Unchanged;
+            }
+            Err(_) => return DiskChange::Unreadable,
+        };
+        let stamp = crate::project::project_stamp(&bytes);
+        if Some(stamp) == self.disk_stamp {
+            return DiskChange::Unchanged;
+        }
+        let Ok(Value::Object(object)) = crate::compat::qjson::from_json(&bytes) else { return DiskChange::Unreadable };
+        self.disk_stamp = Some(stamp);
+        let (json, _) = Project::migrate_defaults(&object);
+        let mut project = Project::from_json(&json);
+        fit_project_to_recording(&mut project, &self.recording);
+        let next = project.to_json();
+        if next == self.project.to_json() {
+            if self.dirty {
+                self.dirty = false;
+                self.emit(Effect::DirtyChanged);
+            }
+            return DiskChange::Unchanged;
+        }
+        for clip in project.clips.iter().filter(|clip| clip.is_media()) {
+            self.insert_info(&clip.media);
+        }
+        self.end_coalesced_edit();
+        self.snapshot("");
+        self.restore(&next, false);
+        DiskChange::Reloaded
+    }
+
+    /// Whether project.json differs from what this document last read or wrote.
+    pub fn disk_changed(&self) -> bool {
+        match std::fs::read(&self.project_path) {
+            Ok(bytes) => Some(crate::project::project_stamp(&bytes)) != self.disk_stamp,
+            Err(error) => error.kind() != std::io::ErrorKind::NotFound || self.disk_stamp.is_some(),
+        }
+    }
+
+    /// Serializes Omareel writers while they check and save this project.
+    pub fn try_project_lock(&self) -> Result<Option<crate::compat::qlockfile::LockFile>, String> {
+        crate::project::try_project_lock(&self.project_path)
     }
 
     // ---------------------------------------------------------------------------------------

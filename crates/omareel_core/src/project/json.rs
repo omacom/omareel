@@ -555,6 +555,12 @@ impl Project {
     /// Reads `project.json`, writing it back when a migration changed it. On failure the
     /// error comes with a bare project, as the C++ returned one.
     pub fn load(path: &str) -> (Project, Result<(), String>) {
+        let (project, stamp) = Project::load_with(path, true);
+        (project, stamp.map(|_| ()))
+    }
+
+    /// [`Project::load`], writing a migrated project back only when `save_migration`.
+    pub(crate) fn load_with(path: &str, save_migration: bool) -> (Project, Result<u64, String>) {
         let bytes = match qfile::read_all(path) {
             Ok(bytes) => bytes,
             Err(error) => return (Project::default(), Err(error)),
@@ -566,16 +572,48 @@ impl Project {
         };
         let (json, migrated) = Project::migrate_defaults(&object);
         let project = Project::from_json(&json);
-        if migrated {
-            if let Err(error) = project.save(path) {
-                return (project, Err(error));
+        if migrated && save_migration {
+            match try_project_lock(path) {
+                Ok(Some(_lock)) if std::fs::read(path).is_ok_and(|current| current == bytes) => {
+                    let stamp = project.save_stamped(path);
+                    return (project, stamp);
+                }
+                Err(error) => return (project, Err(error)),
+                Ok(_) => {}
             }
         }
-        (project, Ok(()))
+        (project, Ok(project_stamp(&bytes)))
     }
 
     /// Writes `project.json` atomically, indented as `QJsonDocument` writes it.
     pub fn save(&self, path: &str) -> Result<(), String> {
-        qsavefile::save(path, self.to_json().to_json(Format::Indented).as_bytes())
+        self.save_stamped(path).map(|_| ())
+    }
+
+    pub(crate) fn save_stamped(&self, path: &str) -> Result<u64, String> {
+        let json = self.to_json().to_json(Format::Indented);
+        qsavefile::save(path, json.as_bytes())?;
+        Ok(project_stamp(json.as_bytes()))
+    }
+}
+
+pub(crate) fn project_stamp(bytes: &[u8]) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
+}
+
+pub(crate) fn try_project_lock(path: &str) -> Result<Option<crate::compat::qlockfile::LockFile>, String> {
+    use crate::compat::qlockfile::{LockError, LockFile};
+    let mut lock = LockFile::new(format!("{path}.lock"));
+    lock.set_stale_lock_time(0);
+    if lock.try_lock(0) {
+        return Ok(Some(lock));
+    }
+    match lock.error() {
+        LockError::LockFailedError => Ok(None),
+        LockError::PermissionError => Err("Permission denied".into()),
+        _ => Err("Could not lock project.json".into()),
     }
 }
