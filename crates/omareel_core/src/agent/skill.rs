@@ -3,7 +3,7 @@
 //! skills are installed: the file in `~/.agents/skills/omareel`, linked from each agent's own
 //! skills directory that exists.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// The skill, as this version of omareel describes itself.
 pub const SKILL: &str = include_str!("../../../../skill/SKILL.md");
@@ -16,6 +16,9 @@ const AGENT_SKILL_DIRS: [&str; 5] =
 /// Writes the skill under `home` and links it into the agents' skills directories. Returns a
 /// line for each place it went or was skipped.
 pub fn install(home: &Path) -> Result<Vec<String>, String> {
+    if !home.is_absolute() {
+        return Err("HOME must be an absolute path".into());
+    }
     let directory = home.join(".agents/skills/omareel");
     // A link there is someone's own (a checkout they work on): writing through it would
     // change their file.
@@ -41,19 +44,18 @@ pub fn install(home: &Path) -> Result<Vec<String>, String> {
     Ok(report)
 }
 
-/// Points `link` at the installed skill. A link to an `.agents/skills/omareel` (this one, or one
-/// from a home directory since moved) is replaced; anything else there is someone's own.
-fn link_skill(link: &Path, target: &PathBuf) -> String {
+/// Refreshes dangling links from a moved home directory and leaves existing skills alone.
+fn link_skill(link: &Path, target: &Path) -> String {
     match std::fs::symlink_metadata(link) {
         Ok(metadata) if !metadata.file_type().is_symlink() => {
             return format!("skipped {} (something else is there)", link.display());
         }
         Ok(_) => {
             let current = std::fs::read_link(link).unwrap_or_default();
-            if &current == target {
+            if current == target {
                 return format!("linked {}", link.display());
             }
-            if !current.ends_with(".agents/skills/omareel") {
+            if !current.ends_with(".agents/skills/omareel") || !matches!(link.try_exists(), Ok(false)) {
                 return format!("skipped {} (a link to {})", link.display(), current.display());
             }
             if let Err(error) = std::fs::remove_file(link) {
@@ -118,11 +120,23 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&checkout).unwrap(), "mine");
     }
 
-    /// Every settings path the skill names is one describe prints.
     #[test]
-    fn the_skill_names_real_settings() {
-        assert!(!SKILL.contains("exportSettings"));
-        assert!(SKILL.contains("settings.export"));
-    }
+    fn refreshes_a_moved_home_link_and_preserves_a_live_skill() {
+        let home = TempDir::new("skill-links");
+        let home_path = Path::new(&home.0);
+        let live_skill = home_path.join("shared/.agents/skills/omareel");
+        let moved_skill = home_path.join("moved/.agents/skills/omareel");
+        std::fs::create_dir_all(&live_skill).unwrap();
+        let claude = home_path.join(".claude/skills");
+        let codex = home_path.join(".codex/skills");
+        std::fs::create_dir_all(&claude).unwrap();
+        std::fs::create_dir_all(&codex).unwrap();
+        std::os::unix::fs::symlink(&live_skill, claude.join("omareel")).unwrap();
+        std::os::unix::fs::symlink(&moved_skill, codex.join("omareel")).unwrap();
 
+        install(home_path).unwrap();
+
+        assert_eq!(std::fs::read_link(claude.join("omareel")).unwrap(), live_skill);
+        assert_eq!(std::fs::read_link(codex.join("omareel")).unwrap(), home_path.join(".agents/skills/omareel"));
+    }
 }

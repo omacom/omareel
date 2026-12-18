@@ -166,8 +166,7 @@ Prints the skill that teaches coding agents to edit and export recordings with `
 `apply` and `export`. `skill install` writes it to `~/.agents/skills/omareel/SKILL.md` and links
 it from each agent skills directory Omarchy sets up that exists (`~/.claude/skills`,
 `~/.codex/skills`, `~/.pi/agent/skills`, `~/.gemini/config/skills`, `~/.hermes/skills`),
-leaving alone anything else already named `omareel` there. Run it again after an upgrade to
-refresh the skill.
+leaving existing skills in place and refreshing dangling links from a moved home directory. Run it again after an upgrade to refresh the skill.
 
 ### `apply BUNDLE OPS`
 

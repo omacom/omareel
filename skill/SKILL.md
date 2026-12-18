@@ -65,11 +65,9 @@ was cut).
 - `zooms` have a `source` span, the `output` spans where they play, a `level`,
   and a `target`: `"auto"` follows the cursor, or `{x, y}` from 0 to 1.
 - `activity` is what the person did:
-  - `clicks`: positions normalized 0–1.
-  - `shortcuts`: key combinations. Plain typing is never recorded.
-  - `idle`: stretches of 2 s or more with no input at all. Idle input doesn't
-    mean nothing happens on screen (a build running, a page loading), so treat
-    idle stretches as candidates to cut or speed up, not certainties.
+  - `clicks`: the first 400 clicks, with positions normalized 0–1. `click_count` gives the total.
+  - `shortcuts`: key combinations. Plain typing is omitted from this list, including for older recordings whose input logs contain it.
+  - `idle`: stretches of 2 s or more with no recorded input. A build or page load can still be visible, so review an idle stretch before cutting or speeding it up.
 - `settings` holds the rest of `project.json`: background, frame, cursor,
   keystrokes, audio, camera, and export settings. Their dotted paths are
   what `set` takes.
@@ -100,7 +98,7 @@ was cut).
 Rules the editor enforces, which `apply` reports as errors:
 - Zooms must not overlap, must cover at least a second of the recording, and
   need a `level` from 1 to 4.
-- Output times must be inside the video (0 to `output.duration`).
+- Use output times inside the video (0 to `output.duration`). `edit-zoom` clamps output endpoints to that range before checking the resulting span.
 - A clip can't be shorter than 0.1 s, and a cut can't remove all of the recording.
 - Speeds must be one of the allowed values.
 
