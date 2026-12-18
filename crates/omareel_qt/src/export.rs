@@ -99,7 +99,6 @@ pub mod ffi {
     #[namespace = "omareel::exporter"]
     struct SheetGrid {
         columns: i32,
-        rows: i32,
         tile_width: i32,
         gap: i32,
     }
@@ -316,7 +315,7 @@ fn still_time_label(seconds: f64) -> QString {
 
 fn sheet_grid(count: i32, width: i32) -> SheetGrid {
     let grid = still::sheet_grid(count, if width > 0 { width } else { still::SHEET_WIDTH });
-    SheetGrid { columns: grid.columns, rows: grid.rows, tile_width: grid.tile_width, gap: still::SHEET_GAP }
+    SheetGrid { columns: grid.columns, tile_width: grid.tile_width, gap: still::SHEET_GAP }
 }
 
 pub struct CancelFlag(Arc<AtomicBool>);

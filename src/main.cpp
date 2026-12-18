@@ -314,9 +314,10 @@ static int frameCommand(const QStringList &arguments)
     options.width = request.sheet ? grid.tile_width : request.width;
     const QString output = QFileInfo(request.output).absoluteFilePath();
     // Where each still goes: "%d" in the name (directories included) takes its number.
-    const QStringList paths = omareel::exporter::stillOutputPaths(output, stills);
+    const QStringList paths = request.sheet ? QStringList{output}
+                                            : omareel::exporter::stillOutputPaths(output, stills);
     // Bad arguments, found before anything renders: exit status 2, as for the others.
-    for (const QString &path : request.sheet ? QStringList{output} : paths) {
+    for (const QString &path : paths) {
         if (!QFileInfo(QFileInfo(path).absolutePath()).isDir()) {
             QTextStream(stderr) << "omareel: no directory " << QFileInfo(path).absolutePath() << '\n';
             return 2;
