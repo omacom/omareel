@@ -100,18 +100,20 @@ pub fn private_directory(directory: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Where [`model_file`] puts the model by default: the runtime directory (private to the user
-/// by the XDG specification) when it is one of the user's own, otherwise `omareel` in the
-/// user's cache directory (~/.cache/omareel), made private. Never a shared temporary directory.
+/// Keep the model in an app-owned subdirectory of the user's runtime or cache directory.
 pub fn default_model_directory() -> String {
+    model_directory(qdir::env_var("XDG_RUNTIME_DIR").as_deref())
+}
+
+fn model_directory(runtime: Option<&str>) -> String {
     use std::os::unix::fs::MetadataExt;
-    if let Some(runtime) = qdir::env_var("XDG_RUNTIME_DIR").filter(|runtime| !runtime.is_empty()) {
+    if let Some(runtime) = runtime.filter(|runtime| !runtime.is_empty()) {
         // SAFETY: geteuid has no failure mode.
         let me = unsafe { libc::geteuid() };
-        let private = std::fs::symlink_metadata(&runtime)
+        let private = std::fs::symlink_metadata(runtime)
             .is_ok_and(|metadata| metadata.is_dir() && metadata.uid() == me && metadata.mode() & 0o022 == 0);
         if private {
-            return runtime;
+            return qdir::file_path(runtime, "omareel");
         }
     }
     qdir::file_path(&qstandardpaths::writable_location(Location::GenericCache), "omareel")
@@ -641,10 +643,14 @@ mod tests {
         std::fs::set_permissions(&models, std::fs::Permissions::from_mode(0o777)).unwrap();
         model_file(&models).unwrap();
         assert_eq!(mode(&models), 0o700);
-        // The default: never the shared temporary directory.
-        let default = default_model_directory();
-        assert!(!default.starts_with(&qdir::temp_path()) || default == qdir::env_var("XDG_RUNTIME_DIR").unwrap_or_default(),
-                "{default}");
+        let runtime = dir.join("runtime");
+        std::fs::create_dir(&runtime).unwrap();
+        std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let runtime_models = model_directory(runtime.to_str());
+        assert_eq!(std::path::Path::new(&runtime_models).parent(), Some(runtime.as_path()));
+        model_file(&runtime_models).unwrap();
+        assert_eq!(mode(&runtime_models), 0o700);
+        assert_eq!(mode(runtime.to_str().unwrap()), 0o755);
         let _ = std::fs::remove_dir_all(dir);
     }
 
