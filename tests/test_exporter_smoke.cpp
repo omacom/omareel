@@ -560,6 +560,16 @@ private slots:
             QVERIFY2(peak <= -1.4, qPrintable(QString::number(peak)));
         }
 
+        const auto cancelMeasurement = QObject::connect(&exporter, &Exporter::measuring, &exporter, [&exporter](double) {
+            exporter.cancel();
+        });
+        run(QStringLiteral("cancelled-loudness.mp4"));
+        QObject::disconnect(cancelMeasurement);
+        QVERIFY2(!done && failure.contains(QStringLiteral("cancelled"), Qt::CaseInsensitive), qPrintable(failure));
+        QVERIFY(!measured.isEmpty());
+        QVERIFY(measured.last() < 1.0);
+        QCOMPARE(frames, 0);
+
         if (QStandardPaths::findExecutable(QStringLiteral("espeak-ng")).isEmpty()) {
             qInfo("espeak-ng unavailable: denoising not checked");
             return;
