@@ -41,8 +41,8 @@ pub struct FfmpegDecoder {
     cancelled: bool,
     /// Planar YUV 4:2:0 frames as the video holds them, instead of RGBA ([`set_yuv`](Self::set_yuv)).
     yuv: bool,
-    /// Output frames dropped before the first one given ([`set_skip_frames`](Self::set_skip_frames)).
-    skip_frames: i32,
+    /// The inclusive range of frames requested from the decoder's seek point.
+    still_range: Option<(i32, i32)>,
 }
 
 impl Default for FfmpegDecoder {
@@ -69,7 +69,7 @@ impl FfmpegDecoder {
             eof: false,
             cancelled: false,
             yuv: false,
-            skip_frames: 0,
+            still_range: None,
         }
     }
 
@@ -122,12 +122,9 @@ impl FfmpegDecoder {
         self.yuv = yuv;
     }
 
-    /// For the next start: drop this many output frames (on the grid from the start) before
-    /// the first one given, inside ffmpeg. A still that must land on the export's grid exactly
-    /// starts where the export does and skips to its frame, rather than seeking there, which
-    /// moves the grid's origin and can round a source frame onto the other side of a tie.
-    pub fn set_skip_frames(&mut self, frames: i32) {
-        self.skip_frames = frames.max(0);
+    /// For the next start: read just this range on the grid from the seek point.
+    pub fn set_still_range(&mut self, range: Option<(i32, i32)>) {
+        self.still_range = range;
     }
 
     /// Whether the frames are YUV 4:2:0 ([`set_yuv`](Self::set_yuv) at the last start).
@@ -155,12 +152,14 @@ impl FfmpegDecoder {
         // and the fps filter would then start at the next one, shifting the clip early or leaving
         // it empty. Decoding from the keyframe before the start and anchoring the output grid at
         // the start shows the frame on screen at each instant.
-        let mut video_filter = format!("fps={}:start_time=0", number_f64(self.fps, 'g', 12));
-        if self.skip_frames > 0 {
-            // Counted from 0 again: frames that start later than 0 make ffmpeg pad the raw stream
-            // with copies of the first one, which would shift every frame number after it.
-            video_filter += &format!(",trim=start_frame={},setpts=PTS-STARTPTS", self.skip_frames);
-        }
+        let fps = number_f64(self.fps, 'g', 12);
+        let mut video_filter = if let Some((first, last)) = self.still_range {
+            // A seek can land on a future keyframe in a gap. Trim by PTS without padding so the caller can retry from earlier.
+            let end = i64::from(last) + 1;
+            format!("fps={fps},trim=start_pts={first}:end_pts={end},setpts=PTS-STARTPTS")
+        } else {
+            format!("fps={fps}:start_time=0")
+        };
         if self.scale {
             if self.yuv {
                 video_filter += &format!(",scale={}:{}:flags=bilinear", self.width, self.height);

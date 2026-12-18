@@ -1128,13 +1128,20 @@ fn image(pixels: Vec<u8>, width: i32, height: i32, yuv: Option<YuvLayout>) -> Im
     Image { width, height, pixels: Arc::new(pixels), yuv }
 }
 
-/// Starts `decoder` on `clip` at its frame `index` (0 at its in point): the recording at the
-/// decode size, or an inserted video scaled to its own size.
-fn start_clip_decoder(decoder: &mut FfmpegDecoder, clip: &Clip, index: i32, work: &DecodePlan, error: &mut String) -> bool {
-    // On the export's grid exactly (still::grid_start); index 0 is the export's own start.
-    let (start, skip) = if index > 0 { still::grid_start(clip, work.fps, index) } else { (clip.in_, 0) };
+/// Starts a sequential clip decoder, or seeks to one frame for a still.
+fn start_clip_decoder(
+    decoder: &mut FfmpegDecoder,
+    clip: &Clip,
+    seek: Option<(i32, i32)>,
+    work: &DecodePlan,
+    error: &mut String,
+) -> bool {
+    let (start, still_range) = seek.map_or((clip.in_, None), |(index, target)| {
+        let (start, skip) = still::grid_start(clip, work.fps, index);
+        (start, Some((skip, target - (index - skip))))
+    });
     decoder.set_yuv(!clip.is_media() && work.screen_yuv.is_some());
-    decoder.set_skip_frames(skip);
+    decoder.set_still_range(still_range);
     if clip.is_media() {
         let info = work.inserts.get(&clip.media).copied().unwrap_or_default();
         let (width, height) = plan::insert_decode_size(work.width, work.height, &info);
@@ -1166,10 +1173,18 @@ fn start_clip_decoder(decoder: &mut FfmpegDecoder, clip: &Clip, index: i32, work
     }
 }
 
-/// Starts `decoder` on the webcam video at its frame `index` (0 at its start).
-fn start_camera_decoder(decoder: &mut FfmpegDecoder, index: i32, work: &DecodePlan, error: &mut String) -> bool {
+/// Starts a sequential webcam decoder, or seeks to one frame for a still.
+fn start_camera_decoder(
+    decoder: &mut FfmpegDecoder,
+    seek: Option<(i32, i32)>,
+    work: &DecodePlan,
+    error: &mut String,
+) -> bool {
     let camera = &work.camera_media;
-    let start = if index > 0 { still::camera_start(camera.fps, index) } else { 0.0 };
+    let (start, still_range) = seek.map_or((0.0, None), |(index, target)| {
+        (still::camera_start(camera.fps, index), Some((0, target - index)))
+    });
+    decoder.set_still_range(still_range);
     decoder.start(
         &work.camera_path,
         start,
@@ -1202,7 +1217,7 @@ fn decode_thread(work: &DecodePlan, shared: &DecodeShared, cancelled: &AtomicBoo
     let camera = &work.camera_media;
     if work.camera_enabled {
         let mut camera_error = String::new();
-        if !start_camera_decoder(&mut camera_decoder, 0, work, &mut camera_error) {
+        if !start_camera_decoder(&mut camera_decoder, None, work, &mut camera_error) {
             let mut queue = lock(&shared.queue);
             queue.packets.push_back(DecodedPacket::failed(camera_error));
             queue.done = true;
@@ -1226,7 +1241,7 @@ fn decode_thread(work: &DecodePlan, shared: &DecodeShared, cancelled: &AtomicBoo
                 next_decoder.cancel();
                 true
             } else {
-                start_clip_decoder(&mut decoder, clip, 0, work, &mut decode_error)
+                start_clip_decoder(&mut decoder, clip, None, work, &mut decode_error)
             };
             next_clip = -1;
             if clip.is_media() {
@@ -1248,7 +1263,7 @@ fn decode_thread(work: &DecodePlan, shared: &DecodeShared, cancelled: &AtomicBoo
         if ahead_index != active_clip && next_clip < 0 {
             if let Some(ahead) = usize::try_from(ahead_index).ok().and_then(|index| work.clips.get(index)) {
                 let mut ahead_error = String::new();
-                next_clip = if start_clip_decoder(&mut next_decoder, ahead, 0, work, &mut ahead_error) { ahead_index } else { -1 };
+                next_clip = if start_clip_decoder(&mut next_decoder, ahead, None, work, &mut ahead_error) { ahead_index } else { -1 };
             }
         }
         let shown = if clip.is_media() { &mut insert_decoded } else { &mut decoded };
@@ -1273,7 +1288,7 @@ fn decode_thread(work: &DecodePlan, shared: &DecodeShared, cancelled: &AtomicBoo
                 camera_decoder.cancel();
                 camera_frame = -1;
                 camera_eof = false;
-                if !start_camera_decoder(&mut camera_decoder, 0, work, &mut decode_error) {
+                if !start_camera_decoder(&mut camera_decoder, None, work, &mut decode_error) {
                     push_error(shared, decode_error);
                     break;
                 }
@@ -1335,7 +1350,6 @@ const STILL_AHEAD: usize = 3;
 struct StillDecoders {
     /// The output frame the still is.
     frame: i32,
-    clip_index: i32,
     seek: still::ClipSeek,
     decoder: FfmpegDecoder,
     started: bool,
@@ -1349,17 +1363,21 @@ fn start_still(work: &DecodePlan, frame: i32) -> StillDecoders {
     let mut decoder = FfmpegDecoder::new();
     let mut error = String::new();
     let clip = usize::try_from(seek.clip).ok().and_then(|index| work.clips.get(index));
-    let started = clip.is_some_and(|clip| start_clip_decoder(&mut decoder, clip, seek.index, work, &mut error));
+    let started = clip.is_some_and(|clip| {
+        let target = (seek.index > 0).then_some((seek.index, seek.index));
+        start_clip_decoder(&mut decoder, clip, target, work, &mut error)
+    });
     let camera = clip.filter(|clip| work.camera_enabled && !clip.is_media()).map(|_| {
         let source_time = work.timeline.source_time(still::frame_time(frame, work.fps));
         let mapped = map_camera_time(source_time, work.camera_offset, work.camera_media.duration);
         let index = still::camera_frame(mapped.seconds, work.camera_media.fps);
         let mut camera_decoder = FfmpegDecoder::new();
         let mut camera_error = String::new();
-        let camera_started = start_camera_decoder(&mut camera_decoder, index, work, &mut camera_error);
+        let target = (index > 0).then_some((index, index));
+        let camera_started = start_camera_decoder(&mut camera_decoder, target, work, &mut camera_error);
         (index, camera_decoder, camera_started, camera_error)
     });
-    StillDecoders { frame, clip_index: seek.clip, seek, decoder, started, error, camera }
+    StillDecoders { frame, seek, decoder, started, error, camera }
 }
 
 /// The screen frame the export still holds at output frame `before` (the first of a clip that
@@ -1371,13 +1389,14 @@ fn held_screen_frame(work: &DecodePlan, before: i32, error: &mut String) -> Opti
         let clip = usize::try_from(seek.clip).ok().and_then(|index| work.clips.get(index))?;
         if !clip.is_media() {
             let mut decoder = FfmpegDecoder::new();
-            let started = start_clip_decoder(&mut decoder, clip, seek.index, work, error);
+            let target = (seek.index > 0).then_some((seek.index, seek.index));
+            let started = start_clip_decoder(&mut decoder, clip, target, work, error);
             let picture = read_still(
                 &mut decoder,
                 started,
                 seek.index,
                 2 * work.fps,
-                &mut |decoder, start, error| start_clip_decoder(decoder, clip, start, work, error),
+                &mut |decoder, seek, error| start_clip_decoder(decoder, clip, seek, work, error),
                 error,
             );
             decoder.cancel();
@@ -1390,20 +1409,19 @@ fn held_screen_frame(work: &DecodePlan, before: i32, error: &mut String) -> Opti
     None
 }
 
-/// Frame `index` of a decoder's grid, `decoder` having been started at it (`started` says
-/// whether that worked). When it gives nothing, the frame is past the video's end and the
-/// export showed the last frame it got: `restart` starts the decoder at earlier grid frames
-/// ([`still::fallback_starts`]) and the last frame read up to `index` is the one.
+/// Read the requested grid frame, retrying from earlier if the seek missed it,
+/// and hold the last frame at EOF as the sequential export does.
 fn read_still(
     decoder: &mut FfmpegDecoder,
     started: bool,
     index: i32,
     back: i32,
-    restart: &mut dyn FnMut(&mut FfmpegDecoder, i32, &mut String) -> bool,
+    restart: &mut dyn FnMut(&mut FfmpegDecoder, Option<(i32, i32)>, &mut String) -> bool,
     error: &mut String,
 ) -> Option<Vec<u8>> {
     for (attempt, start) in still::fallback_starts(index, back).into_iter().enumerate() {
-        if if attempt == 0 { !started } else { !restart(decoder, start, error) } {
+        let seek = (start > 0).then_some((start, index));
+        if if attempt == 0 { !started } else { !restart(decoder, seek, error) } {
             continue;
         }
         let mut last = None;
@@ -1433,7 +1451,7 @@ fn still_decode_thread(work: &DecodePlan, shared: &DecodeShared, cancelled: &Ato
             next += 1;
         }
         let Some(mut decoders) = pending.pop_front() else { break };
-        let Some(clip) = usize::try_from(decoders.clip_index).ok().and_then(|index| work.clips.get(index)) else {
+        let Some(clip) = usize::try_from(decoders.seek.clip).ok().and_then(|index| work.clips.get(index)) else {
             push_error(shared, "Project has no exportable clips".into());
             break;
         };
@@ -1443,7 +1461,7 @@ fn still_decode_thread(work: &DecodePlan, shared: &DecodeShared, cancelled: &Ato
             decoders.started,
             decoders.seek.index,
             2 * work.fps,
-            &mut |decoder, start, error| start_clip_decoder(decoder, clip, start, work, error),
+            &mut |decoder, seek, error| start_clip_decoder(decoder, clip, seek, work, error),
             &mut error,
         );
         decoders.decoder.cancel();
@@ -1470,7 +1488,7 @@ fn still_decode_thread(work: &DecodePlan, shared: &DecodeShared, cancelled: &Ato
                 started,
                 index,
                 cpp::int_cast(2.0 * work.camera_media.fps),
-                &mut |decoder, start, error| start_camera_decoder(decoder, start, work, error),
+                &mut |decoder, seek, error| start_camera_decoder(decoder, seek, work, error),
                 &mut camera_error,
             );
             camera_decoder.cancel();
@@ -1496,7 +1514,7 @@ fn still_decode_thread(work: &DecodePlan, shared: &DecodeShared, cancelled: &Ato
             image: if insert { None } else { picture.clone() },
             camera_image,
             error: String::new(),
-            clip: decoders.clip_index,
+            clip: decoders.seek.clip,
             insert_image: if insert { picture } else { None },
         });
         drop(queue);

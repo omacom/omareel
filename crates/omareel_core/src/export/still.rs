@@ -115,9 +115,7 @@ pub fn camera_start(fps: f64, index: i32) -> f64 {
     f64::from(index) / rate
 }
 
-/// The grid frames to start a decoder at, in turn, for frame `index`: there first; when the
-/// video gives nothing from there (the frame lies past the video's end, so the export shows the
-/// last one it got), `back` frames earlier; and last from the start, as the export decoded it.
+/// Start at `index`, retry `back` frames earlier if the seek missed it, then decode from the origin to get the export's held frame.
 pub fn fallback_starts(index: i32, back: i32) -> Vec<i32> {
     let mut starts = vec![cpp::max(0, index)];
     for start in [cpp::max(0, index - back), 0] {

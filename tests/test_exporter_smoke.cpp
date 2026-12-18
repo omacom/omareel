@@ -364,6 +364,44 @@ private slots:
         QVERIFY(sheet.pixelColor(2, 2).value() < 40);
     }
 
+    void stillsHoldThePreviousPictureWhenSeekingAcrossAGap()
+    {
+        if (QStandardPaths::findExecutable(QStringLiteral("ffmpeg")).isEmpty()
+            || QStandardPaths::findExecutable(QStringLiteral("ffprobe")).isEmpty())
+            QSKIP("ffmpeg/ffprobe unavailable");
+        QTemporaryDir bundle;
+        QVERIFY(bundle.isValid());
+        QFile capture(bundle.filePath(QStringLiteral("capture.json")));
+        QVERIFY(capture.open(QIODevice::WriteOnly));
+        capture.write(R"({"fps":24,"first_frame_us":1000})");
+        capture.close();
+        QFile input(bundle.filePath(QStringLiteral("input.jsonl")));
+        QVERIFY(input.open(QIODevice::WriteOnly));
+        input.close();
+        QProcess makeVideo;
+        makeVideo.start(QStringLiteral("ffmpeg"), {QStringLiteral("-v"), QStringLiteral("error"),
+            QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
+            QStringLiteral("color=red:s=640x360:r=24:d=2[r];color=blue:s=640x360:r=24:d=3[b];[r][b]concat=n=2"),
+            QStringLiteral("-vf"), QStringLiteral("select='not(between(t\\,2\\,2.5))'"),
+            QStringLiteral("-fps_mode"), QStringLiteral("vfr"), QStringLiteral("-c:v"), QStringLiteral("libx264"),
+            QStringLiteral("-x264-params"), QStringLiteral("keyint=24:min-keyint=24:scenecut=0:bframes=2:b-adapt=0"),
+            QStringLiteral("-pix_fmt"), QStringLiteral("yuv420p"), bundle.filePath(QStringLiteral("screen.mp4"))});
+        QVERIFY(makeVideo.waitForFinished(30000) && makeVideo.exitCode() == 0);
+
+        Exporter exporter;
+        StillOptions options;
+        options.bundlePath = bundle.path();
+        options.width = 640;
+        options.fps = 60;
+        options.times = {2.0, 3.0};
+        QList<Still> stills;
+        QString error;
+        QVERIFY2(exporter.renderStills(options, &stills, nullptr, &error), qPrintable(error));
+        QCOMPARE(stills.size(), 2);
+        QVERIFY(isRed(stills[0].image.pixelColor(300, 150)));
+        QVERIFY(isBlue(stills[1].image.pixelColor(300, 150)));
+    }
+
     void cameraLayoutsRenderFullFrame()
     {
         if (QStandardPaths::findExecutable(QStringLiteral("ffmpeg")).isEmpty()
