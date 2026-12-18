@@ -163,6 +163,31 @@ fn anchoring_to_a_sped_up_screen_keeps_what_it_covered() {
 }
 
 #[test]
+fn changing_the_anchor_preserves_the_preview_position_during_a_zoom() {
+    let world = World::new("overlay-anchor-zoom");
+    let mut qt = world.open(&world.bundle("editor.omareel"));
+    let zoom_id = qt.run(|d| d.add_zoom_at(0.0, 2.0));
+    assert!(qt.run(|d| d.set_zoom_level(&zoom_id, 2.0, false)));
+    let job = qt.document.motion_job().unwrap();
+    qt.document.apply_motion(job.run());
+    qt.seek(1.0);
+    let zoom = qt.document.preview_zoom();
+    assert!(zoom.scale > 1.5);
+    let rect = RectF::new(0.45, 0.45, 0.1, 0.1);
+    let id = qt.run(|d| d.add_overlay("box", 0.5, 1.5, Some(rect), &Object::new()));
+    let frame = qt.document.screen_frame_on_canvas();
+    let expected_x = frame.x + frame.width * (zoom.cx + (rect.x - zoom.cx) * zoom.scale);
+    assert!(qt.run(|d| d.update_overlay(&id, &patch(r#"{"anchor":"frame"}"#), false)));
+    let converted = overlay(&qt, &id).rect;
+    assert!((converted.x - expected_x).abs() < 1e-6);
+    assert!((converted.width - rect.width * frame.width * zoom.scale).abs() < 1e-6);
+    assert!(qt.run(|d| d.update_overlay(&id, &patch(r#"{"anchor":"screen"}"#), false)));
+    let restored = overlay(&qt, &id).rect;
+    assert!((restored.x - rect.x).abs() < 1e-6);
+    assert!((restored.width - rect.width).abs() < 1e-6);
+}
+
+#[test]
 fn preview_samples_what_the_exporter_samples() {
     let world = World::new("overlay-sample");
     let mut qt = world.open(&world.bundle("editor.omareel"));

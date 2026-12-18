@@ -38,7 +38,7 @@ Item {
     }
     // An output time as the item's own time base.
     function itemTime(item, outputTime) {
-        return item.anchor === "screen" ? editor.outputToSource(outputTime) : outputTime
+        return item.anchor === "screen" ? editor.recordingTimeAt(outputTime) : outputTime
     }
 
     MouseArea {
@@ -124,7 +124,8 @@ Item {
                     block.gestureActive = false
                     if (moved) {
                         const start = root.itemTime(item, block.gestureX / root.pixelsPerSecond)
-                        editor.updateOverlay(item.id, {start: start, end: start + (item.end - item.start)}, false)
+                        if (start >= 0)
+                            editor.updateOverlay(item.id, {start: start, end: start + (item.end - item.start)}, false)
                     } else if (editor.position < item.outputStart || editor.position >= item.outputEnd) {
                         // A click brings the playhead into the item, where the preview shows it.
                         editor.seek(item.outputStart)
@@ -150,7 +151,7 @@ Item {
                     editor.selectedOverlayId = block.modelData.id
                     pressTrackX = mouseArea.mapToItem(root, mouse.x, mouse.y).x
                     pressBlockX = block.x
-                    pressRight = block.x + block.width
+                    pressRight = block.modelData.outputEnd * root.pixelsPerSecond
                     block.gestureX = block.x; block.gestureWidth = block.width
                     block.gestureActive = true
                 }
@@ -164,7 +165,9 @@ Item {
                 mouseArea.onReleased: {
                     block.gestureActive = false
                     if (!moved) return
-                    editor.updateOverlay(block.modelData.id, {start: root.itemTime(block.modelData, block.gestureX / root.pixelsPerSecond)}, false)
+                    const start = root.itemTime(block.modelData, block.gestureX / root.pixelsPerSecond)
+                    if (start >= 0)
+                        editor.updateOverlay(block.modelData.id, {start: start}, false)
                 }
                 mouseArea.onCanceled: block.gestureActive = false
             }
@@ -183,7 +186,7 @@ Item {
                     root.focusTarget.forceActiveFocus()
                     editor.selectedOverlayId = block.modelData.id
                     pressTrackX = mouseArea.mapToItem(root, mouse.x, mouse.y).x
-                    pressWidth = block.width
+                    pressWidth = (block.modelData.outputEnd - block.modelData.outputStart) * root.pixelsPerSecond
                     block.gestureX = block.x; block.gestureWidth = block.width
                     block.gestureActive = true
                 }
@@ -200,8 +203,9 @@ Item {
                     const item = block.modelData
                     // Just before the end, so the source time is the clip's, not the next one's.
                     const endOutput = (block.gestureX + block.gestureWidth) / root.pixelsPerSecond
-                    const end = item.anchor === "screen" ? editor.outputToSource(Math.max(0, endOutput - 1e-4)) + 1e-4 : endOutput
-                    editor.updateOverlay(item.id, {end: end}, false)
+                    const end = item.anchor === "screen" ? root.itemTime(item, Math.max(0, endOutput - 1e-4)) + 1e-4 : endOutput
+                    if (end >= 0)
+                        editor.updateOverlay(item.id, {end: end}, false)
                 }
                 mouseArea.onCanceled: block.gestureActive = false
             }

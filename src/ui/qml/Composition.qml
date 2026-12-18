@@ -89,6 +89,7 @@ Item {
             y: frame.y
             width: frame.width
             height: frame.height
+            clip: true
             visible: composition.screenOverlays.length > 0
             items: composition.screenOverlays
             space: comp.project.crop

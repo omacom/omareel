@@ -358,6 +358,8 @@ pub mod qobject {
         #[qinvokable]
         fn output_to_source(self: &Editor, output_time: f64) -> f64;
         #[qinvokable]
+        fn recording_time_at(self: &Editor, output_time: f64) -> f64;
+        #[qinvokable]
         fn source_to_output(self: &Editor, source_time: f64) -> f64;
         #[qinvokable]
         #[cxx_name = "sourceToOutput"]
@@ -1379,6 +1381,15 @@ impl qobject::Editor {
 
     fn output_to_source(&self, output_time: f64) -> f64 {
         self.document.as_ref().map_or(0.0, |document| document.output_to_source(output_time))
+    }
+
+    fn recording_time_at(&self, output_time: f64) -> f64 {
+        let Some(document) = self.document.as_ref() else { return -1.0 };
+        let (clip, _) = document.clip_for_output(output_time);
+        if clip < 0 || document.clip_is_media(clip) {
+            return -1.0;
+        }
+        document.output_to_source(output_time)
     }
 
     fn source_to_output(&self, source_time: f64) -> f64 {

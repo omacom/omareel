@@ -212,6 +212,13 @@ impl Document {
             patch.insert("end", end);
         }
         let frame = self.screen_frame_on_canvas();
+        let zoom = self.preview_zoom();
+        let frame = RectF::new(
+            frame.x + frame.width * zoom.cx * (1.0 - zoom.scale),
+            frame.y + frame.height * zoom.cy * (1.0 - zoom.scale),
+            frame.width * zoom.scale,
+            frame.height * zoom.scale,
+        );
         let crop = self.project.crop;
         let point = |p: PointF| {
             if to_frame {

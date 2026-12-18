@@ -77,8 +77,11 @@ Item {
             const r = drag.start.rect
             let patch
             if (drag.handle === "move" && drag.item.kind === "arrow") {
-                patch = {from: {x: drag.start.from.x + dx, y: drag.start.from.y + dy},
-                         to: {x: drag.start.to.x + dx, y: drag.start.to.y + dy}}
+                const from = drag.start.from
+                const to = drag.start.to
+                const x = Math.max(-Math.min(from.x, to.x), Math.min(1 - Math.max(from.x, to.x), dx))
+                const y = Math.max(-Math.min(from.y, to.y), Math.min(1 - Math.max(from.y, to.y), dy))
+                patch = {from: {x: from.x + x, y: from.y + y}, to: {x: to.x + x, y: to.y + y}}
             } else if (drag.handle === "move") {
                 patch = {rect: {x: Math.max(0, Math.min(1 - r.w, r.x + dx)), y: Math.max(0, Math.min(1 - r.h, r.y + dy))}}
             } else if (drag.handle === "from" || drag.handle === "to") {
