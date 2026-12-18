@@ -6,6 +6,10 @@ import Omareel.Ui
 FocusScope {
     id: root
     required property bool cropMode
+    // Crop handles are in recording coordinates. Keep the whole source visible during the edit.
+    readonly property bool showCropSource: cropMode && editor.project.reframe === "follow"
+    readonly property real previewWidth: showCropSource ? editor.sourceWidth : editor.outputWidth
+    readonly property real previewHeight: showCropSource ? editor.sourceHeight : editor.outputHeight
     function grabPreview(callback) {
         previewFrame.grabToImage(callback, Qt.size(640, 360))
     }
@@ -56,44 +60,49 @@ FocusScope {
         id: previewFrame
         anchors.centerIn: parent
         height: Math.min(parent.height, 620,
-                         parent.width * editor.outputHeight / Math.max(1, editor.outputWidth))
-        width: height * editor.outputWidth / Math.max(1, editor.outputHeight)
+                         parent.width * root.previewHeight / Math.max(1, root.previewWidth))
+        width: height * root.previewWidth / Math.max(1, root.previewHeight)
         color: theme.normalFill
         radius: theme.radius
         clip: true
         Item {
             id: scaled
             anchors.centerIn: parent
-            width: editor.outputWidth
-            height: editor.outputHeight
+            width: root.previewWidth
+            height: root.previewHeight
             scale: parent.width / width
             readonly property var selectedZoom: {
                 for (let i = 0; i < editor.zooms.length; ++i)
                     if (editor.zooms[i].id === editor.selectedZoomId) return editor.zooms[i]
                 return null
             }
-            readonly property bool noBackground: editor.project.background.type === "none"
-            readonly property real pad: noBackground ? 0 : Math.min(width, height) * editor.project.frame.padding
-            readonly property real sourceAspect: (editor.sourceWidth * editor.project.crop.w)
-                / Math.max(1, editor.sourceHeight * editor.project.crop.h)
-            readonly property real videoWidth: noBackground ? width
-                : Math.min(width - 2 * pad, (height - 2 * pad) * sourceAspect)
-            readonly property real videoHeight: noBackground ? height : videoWidth / sourceAspect
-            readonly property real frameX: (width - videoWidth) / 2
-            readonly property real frameY: (height - videoHeight) / 2
-            readonly property real zoomOriginX: frameX + editor.zoom.cx * videoWidth
-            readonly property real zoomOriginY: frameY + editor.zoom.cy * videoHeight
+            // Zoom targets are normalised to the whole recording, like the cursor and
+            // input.jsonl, with or without a crop or reframing; the frame shows the part of it
+            // in composition.viewCrop, scaled by composition.zoomScale about zoomOrigin.
+            readonly property real frameX: (width - composition.videoWidth) / 2
+            readonly property real frameY: (height - composition.videoHeight) / 2
+            readonly property real zoomOriginX: frameX + composition.zoomOrigin.x * composition.videoWidth
+            readonly property real zoomOriginY: frameY + composition.zoomOrigin.y * composition.videoHeight
             function targetFromScene(px, py) {
-                const scale = Math.max(.0001, editor.zoom.scale)
-                const baseX = zoomOriginX + (px - zoomOriginX) / scale
-                const baseY = zoomOriginY + (py - zoomOriginY) / scale
-                return { x: Math.max(0, Math.min(1, (baseX - frameX) / videoWidth)),
-                         y: Math.max(0, Math.min(1, (baseY - frameY) / videoHeight)) }
+                const scale = Math.max(.0001, composition.zoomScale)
+                const c = composition.viewCrop
+                const u = Math.max(0, Math.min(1, (zoomOriginX + (px - zoomOriginX) / scale - frameX) / composition.videoWidth))
+                const v = Math.max(0, Math.min(1, (zoomOriginY + (py - zoomOriginY) / scale - frameY) / composition.videoHeight))
+                return { x: c.x + u * c.w, y: c.y + v * c.h }
+            }
+            function sceneFromTarget(x, y) {
+                const c = composition.viewCrop
+                const fx = frameX + (x - c.x) / Math.max(.0001, c.w) * composition.videoWidth
+                const fy = frameY + (y - c.y) / Math.max(.0001, c.h) * composition.videoHeight
+                return Qt.point(zoomOriginX + composition.zoomScale * (fx - zoomOriginX),
+                                zoomOriginY + composition.zoomScale * (fy - zoomOriginY))
             }
             Composition {
                 id: composition
+                objectName: "previewComposition"
                 anchors.fill: parent
                 nativePreview: true
+                showCropSource: root.showCropSource
                 Component.onCompleted: {
                     editor.attachVideoOutput(videoOutput)
                     editor.attachCameraVideoOutput(cameraVideoOutput)
@@ -102,7 +111,7 @@ FocusScope {
             }
             MouseArea {
                 anchors.fill: parent
-                enabled: editor.pickingZoomTarget
+                enabled: !root.showCropSource && editor.pickingZoomTarget
                 cursorShape: Qt.CrossCursor
                 onPressed: root.forceActiveFocus()
                 onClicked: {
@@ -112,11 +121,13 @@ FocusScope {
             }
             Rectangle {
                 id: manualTargetMarker
-                visible: scaled.selectedZoom && typeof scaled.selectedZoom.target === "object"
+                objectName: "zoomTargetMarker"
+                visible: !root.showCropSource && scaled.selectedZoom && typeof scaled.selectedZoom.target === "object"
                 readonly property real targetX: visible ? Number(scaled.selectedZoom.target.x) : .5
                 readonly property real targetY: visible ? Number(scaled.selectedZoom.target.y) : .5
-                x: scaled.zoomOriginX + editor.zoom.scale * (scaled.frameX + targetX * scaled.videoWidth - scaled.zoomOriginX) - width / 2
-                y: scaled.zoomOriginY + editor.zoom.scale * (scaled.frameY + targetY * scaled.videoHeight - scaled.zoomOriginY) - height / 2
+                readonly property point scenePoint: scaled.sceneFromTarget(targetX, targetY)
+                x: scenePoint.x - width / 2
+                y: scenePoint.y - height / 2
                 width: 18 / scaled.scale
                 height: width
                 radius: width / 2

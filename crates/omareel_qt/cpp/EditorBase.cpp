@@ -13,6 +13,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonValue>
+#include <QMimeData>
 #include <QProcess>
 #include <QQuickWindow>
 #include <QSize>
@@ -120,6 +121,9 @@ void EditorBase::startExport(const omareel::exporter::ExportOptions &request)
     options.gifFps = request.gif_fps;
     options.gifWidth = request.gif_width;
     options.timing = request.timing;
+    options.preset = request.preset;
+    options.aspect = request.aspect;
+    options.reframe = request.reframe;
     m_exporter = new Exporter(this);
     connect(m_exporter, &Exporter::progress, this, [this](int frame, int total) { exportProgressed(frame, total); });
     // The finished exporter is released before the editor hears about it, so a handler that
@@ -165,8 +169,9 @@ bool EditorShims::zoomTarget(const QVariant &target, double &x, double &y)
     return false;
 }
 
-void EditorShims::exportSettings(const QVariantMap &settings, int &fps, int &height, QString &quality)
+void EditorShims::exportSettings(const QVariantMap &settings, int &fps, int &height, QString &quality, QString &preset)
 {
+    preset = settings.value(QStringLiteral("preset")).toString();
     fps = settings.value(QStringLiteral("fps"), 0).toInt();
     quality = settings.value(QStringLiteral("quality")).toString();
     height = settings.value(QStringLiteral("height"), 0).toInt();
@@ -181,6 +186,18 @@ bool EditorShims::softwareRendering()
 void EditorShims::copyToClipboard(const QString &text)
 {
     if (QGuiApplication::clipboard()) QGuiApplication::clipboard()->setText(text);
+}
+
+bool EditorShims::copyFileToClipboard(const QString &path)
+{
+    auto *clipboard = QGuiApplication::clipboard();
+    const QFileInfo file(path);
+    if (!clipboard || !file.isFile()) return false;
+    auto *data = new QMimeData;
+    data->setUrls({QUrl::fromLocalFile(file.absoluteFilePath())});
+    data->setText(path);
+    clipboard->setMimeData(data);
+    return true;
 }
 
 void EditorShims::openFolder(const QString &directory)
