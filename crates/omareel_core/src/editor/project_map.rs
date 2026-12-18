@@ -49,7 +49,7 @@ impl Document {
                 clip.insert("mediaName", FileInfo::new(source.media.as_str()).file_name());
                 clip.insert("missing", !info.is_valid());
             } else {
-                let (lower, upper) = timeline.recording_bounds(i as i32, self.recording.source_duration);
+                let (lower, upper) = self.recording_clip_bounds(&timeline, i as i32);
                 clip.insert("kind", "recording");
                 clip.insert("lower", Value::Double(lower));
                 clip.insert("upper", Value::Double(upper));
