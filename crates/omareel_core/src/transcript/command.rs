@@ -77,30 +77,41 @@ pub fn transcribe_command(arguments: &[String]) -> i32 {
     0
 }
 
-/// The clips subtitles follow: the project's, or the whole recording when it has none yet.
-fn subtitle_clips(bundle: &str) -> Result<Vec<Clip>, String> {
+/// The project subtitles follow, if the bundle has one yet.
+fn subtitle_project(bundle: &str) -> Result<Option<Project>, String> {
     let project_path = qdir::file_path(bundle, "project.json");
-    let clips = if Path::new(&project_path).is_file() {
-        let bytes = qfile::read_all(&project_path)?;
-        let json = crate::compat::qjson::object_from_json(&bytes).ok_or(format!("{project_path} does not read"))?;
-        Project::from_json(&json).clips
-    } else {
-        Vec::new()
-    };
-    Ok(if clips.is_empty() { vec![Clip { id: "c1".into(), in_: 0.0, out: 1e12, ..Clip::default() }] } else { clips })
+    if !Path::new(&project_path).is_file() {
+        return Ok(None);
+    }
+    let bytes = qfile::read_all(&project_path)?;
+    let json = crate::compat::qjson::object_from_json(&bytes).ok_or(format!("{project_path} does not read"))?;
+    Ok(Some(Project::from_json(&json)))
 }
 
-/// Writes the captions of `bundle` as SubRip or WebVTT (by `output`'s extension), on the
-/// edited timeline. Returns how many captions it wrote.
+/// Writes the captions of `bundle` as SubRip, WebVTT or ASS (by `output`'s extension), on the
+/// edited timeline and in the project's caption style. Returns how many captions it wrote.
 pub fn export_subtitles(bundle: &str, output: &str) -> Result<usize, String> {
     let transcript = Transcript::load(bundle)?
         .ok_or_else(|| format!("{bundle} has no transcript yet; run `omareel transcribe {bundle}` first"))?;
-    let cues = captions::build_cues(&transcript, &subtitle_clips(bundle)?);
-    captions::write_subtitles(&cues, output)?;
+    let project = subtitle_project(bundle)?;
+    let clips = match project.as_ref().map(|p| p.clips.clone()).unwrap_or_default() {
+        clips if clips.is_empty() => vec![Clip { id: "c1".into(), in_: 0.0, out: 1e12, ..Clip::default() }],
+        clips => clips,
+    };
+    let settings = project.as_ref().and_then(|p| p.captions.clone()).unwrap_or_default();
+    let cues = captions::build_cues(&transcript, &clips, settings.style);
+    captions::write_subtitles(&cues, output, || {
+        let (width, height) = crate::media_probe::probe_video(&qdir::file_path(bundle, "screen.mp4"))
+            .map_or((1920, 1080), |info| (info.width, info.height));
+        let aspect = project.as_ref().map_or(f64::from(width) / f64::from(height), |project| {
+            crate::editor::aspect_ratio(project, width, height)
+        });
+        captions::AssLook::themed(aspect, &settings)
+    })?;
     Ok(cues.len())
 }
 
-/// `omareel export BUNDLE -o FILE.srt|FILE.vtt`: prints the file's path; the exit status.
+/// Prints the path of the exported subtitle file and returns the exit status.
 pub fn export_subtitles_command(bundle: &str, output: &str) -> i32 {
     match export_subtitles(bundle, output) {
         Ok(_) => {
@@ -150,5 +161,28 @@ mod tests {
         let text = std::fs::read_to_string(&vtt).unwrap();
         assert!(text.contains("\n00:00:03.000 --> 00:00:04.000\nagain\n"), "{text}");
         assert!(export_subtitles(&bundle, &dir.join("a.txt")).is_err());
+    }
+
+    #[test]
+    fn ass_uses_a_portrait_recordings_aspect_before_editing() {
+        use std::process::Command;
+        if !Command::new("ffmpeg").arg("-version").output().is_ok_and(|o| o.status.success()) {
+            eprintln!("skipped: no ffmpeg");
+            return;
+        }
+        let dir = TempDir::new("portrait-subtitles");
+        let bundle = dir.join("a.omareel");
+        std::fs::create_dir_all(&bundle).unwrap();
+        let screen = qdir::file_path(&bundle, "screen.mp4");
+        let status = Command::new("ffmpeg")
+            .args(["-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=s=90x160:d=1", "-c:v", "mpeg4", &screen])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        Transcript::default().save(&bundle).unwrap();
+        let out = dir.join("a.ass");
+        export_subtitles(&bundle, &out).unwrap();
+        let ass = std::fs::read_to_string(out).unwrap();
+        assert!(ass.contains("PlayResX: 608\nPlayResY: 1080\n"), "{ass}");
     }
 }

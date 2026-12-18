@@ -315,9 +315,9 @@ impl ExportJob {
         let motion = MotionTrack::build(media.duration, media.width, media.height, input.events(), &project, capture_fps);
         let keystrokes = KeystrokeTrack::build(input.events(), &project.keystrokes);
         let mut captions = Vec::new();
-        if project.captions.as_ref().is_some_and(|settings| settings.enabled) {
+        if let Some(settings) = project.captions.as_ref().filter(|settings| settings.enabled) {
             if let Some(transcript) = crate::transcript::Transcript::load(&bundle)? {
-                captions = crate::captions::build_cues(&transcript, &project.clips);
+                captions = crate::captions::build_cues(&transcript, &project.clips, settings.style);
             }
         }
 

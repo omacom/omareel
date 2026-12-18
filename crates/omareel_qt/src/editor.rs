@@ -451,7 +451,7 @@ pub mod qobject {
         fn trim_pauses(self: Pin<&mut Editor>) -> i32;
         #[qinvokable]
         fn remove_filler_words(self: Pin<&mut Editor>) -> i32;
-        // Writes the captions beside the default export ("srt" or "vtt"); the path, or empty.
+        // Writes the captions beside the default export ("srt", "vtt" or "ass"); the path, or empty.
         #[qinvokable]
         fn save_subtitles(self: &Editor, format: &QString) -> QString;
         #[qinvokable]
@@ -1193,6 +1193,7 @@ impl qobject::Editor {
             QVariant::from(&map([
                 ("background", QVariant::from(&to_qt(&background))),
                 ("foreground", QVariant::from(&to_qt(&foreground))),
+                ("accent", QVariant::from(&to_qt(&omareel_core::theme::render_accent()))),
             ])),
         );
         *self.project_map.borrow_mut() = Some((revision, result.clone()));
@@ -1595,7 +1596,7 @@ impl qobject::Editor {
     fn save_subtitles(&self, format: &QString) -> QString {
         let Some(document) = self.document.as_ref() else { return QString::default() };
         let format = format.to_string();
-        if !matches!(format.as_str(), "srt" | "vtt") {
+        if !matches!(format.to_ascii_lowercase().as_str(), "srt" | "vtt" | "ass") {
             return QString::default();
         }
         let video = document.default_export_path("mp4");
@@ -1603,7 +1604,10 @@ impl qobject::Editor {
             Some((stem, _)) => format!("{stem}.{format}"),
             None => format!("{video}.{format}"),
         };
-        match omareel_core::captions::write_subtitles(document.caption_cues(), &path) {
+        match omareel_core::captions::write_subtitles(document.caption_cues(), &path, || {
+            let aspect = f64::from(document.output_width()) / f64::from(document.output_height());
+            omareel_core::captions::AssLook::themed(aspect, &document.captions())
+        }) {
             Ok(()) => qstring(&path),
             Err(_) => QString::default(),
         }
