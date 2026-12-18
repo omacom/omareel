@@ -1905,6 +1905,21 @@ fn quiet_parts_play_faster_in_one_undo_step() {
 }
 
 #[test]
+fn speeding_up_a_quiet_part_applies_its_short_overlap_at_a_split() {
+    use crate::transcript::speedup::QuietPart;
+    let world = World::new("editor-speed-up-split-edge");
+    let mut qt = world.open(&world.bundle("quiet.omareel"));
+    qt.seek(0.45);
+    assert!(qt.run(Document::split_at_playhead));
+    let part = QuietPart { start: 0.4, end: 1.6, speed: 4.0 };
+    assert_eq!(qt.run(|d| d.speed_up_source_ranges(&[part])), 1);
+    let spans = clip_spans(&qt);
+    assert_eq!(spans.len(), 4, "{spans:?}");
+    assert_eq!(spans[1], (0.4, spans[2].0, 4.0));
+    assert!((qt.document.duration() - (2.0 - part.saved())).abs() < 1e-9);
+}
+
+#[test]
 fn transitions_at_cuts_follow_the_project_and_the_clip() {
     use crate::transitions::{Style, PUNCH_SCALE};
     let world = World::new("editor-transitions");

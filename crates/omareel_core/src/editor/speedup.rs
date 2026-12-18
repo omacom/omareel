@@ -101,7 +101,7 @@ impl Document {
             let mut cursor = clip.in_;
             for (k, part) in kept.iter().enumerate() {
                 let (mut from, mut to) = (cpp::max(part.start, cursor), cpp::min(part.end, clip.out));
-                if to - from < 0.1 {
+                if to <= from {
                     continue;
                 }
                 if from - cursor < 0.1 {
