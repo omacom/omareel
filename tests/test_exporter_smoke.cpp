@@ -8,6 +8,7 @@
 #include <QJsonDocument>
 #include <QImage>
 #include <QProcess>
+#include <QQuickWindow>
 #include <QRegularExpression>
 #include <QScopeGuard>
 #include <QTemporaryDir>
@@ -126,6 +127,66 @@ private slots:
         QByteArray trailingPixel(16, '\0');
         trailingPixel[15] = 1;
         QVERIFY(!ExportRenderer::isEmptyFrame(trailingPixel));
+    }
+
+    void rejectsLaterEmptyFrame_data()
+    {
+        QTest::addColumn<bool>("software");
+        QTest::addColumn<bool>("drain");
+        QTest::newRow("software") << true << false;
+        QTest::newRow("opengl-ring") << false << false;
+        QTest::newRow("opengl-drain") << false << true;
+    }
+
+    void rejectsLaterEmptyFrame()
+    {
+        QFETCH(bool, software);
+        QFETCH(bool, drain);
+        if (software && QGuiApplication::platformName() != QLatin1String("offscreen")
+            && QQuickWindow::graphicsApi() != QSGRendererInterface::Software)
+            QSKIP("The software grab needs the offscreen platform or software scene graph");
+        const bool defaultAlpha = QQuickWindow::hasDefaultAlphaBuffer();
+        QQuickWindow::setDefaultAlphaBuffer(true);
+        const auto restoreAlpha = qScopeGuard([&] { QQuickWindow::setDefaultAlphaBuffer(defaultAlpha); });
+        ExportRenderer renderer;
+        const auto invalidate = qScopeGuard([&] { renderer.invalidate(); });
+        auto &state = renderer.state();
+        state.outputWidth = state.outputHeight = state.sourceWidth = state.sourceHeight = 32;
+        state.softwareRendering = software;
+        QJsonObject project = ProjectJson::defaults(QStringLiteral("Readback"), 1.0);
+        project.insert(QStringLiteral("renderTheme"), QJsonObject{{"background", "#000000"}, {"foreground", "#ffffff"}});
+        ProjectJson::set(project, {"background", "type"}, QStringLiteral("none"));
+        ProjectJson::set(project, {"cursor", "visible"}, false);
+        state.project = project.toVariantMap();
+        state.zoom = {{"scale", 1.0}, {"cx", 0.5}, {"cy", 0.5}};
+        state.cursor = {{"opacity", 0.0}, {"scale", 1.0}, {"rotation", 0.0}};
+        state.layout = {{"bubble", 0.0}};
+        state.media = {{"active", false}, {"ready", false}};
+        QByteArray pixels;
+        QString error;
+        const bool initialized = renderer.init(32, 32, software, &error);
+        if (!initialized && !software && error == QLatin1String("Could not create OpenGL context"))
+            QSKIP(qPrintable(error));
+        QVERIFY2(initialized, qPrintable(error));
+
+        QImage opaque(32, 32, QImage::Format_RGBA8888);
+        opaque.fill(Qt::black);
+        QVERIFY2(renderer.renderFrame(opaque, {}, {}, &pixels, &error), qPrintable(error));
+        // Hide the screen layer to produce a frame with nothing drawn over the transparent clear.
+        state.media[QStringLiteral("active")] = true;
+        if (drain) {
+            QVERIFY2(renderer.renderFrame({}, {}, {}, &pixels, &error), qPrintable(error));
+            QVERIFY2(renderer.takePendingFrame(&pixels, &error), qPrintable(error));
+        } else {
+            for (int i = 0; i < 16 && pixels.isEmpty(); ++i)
+                QVERIFY2(renderer.renderFrame({}, {}, {}, &pixels, &error), qPrintable(error));
+        }
+        QVERIFY(!ExportRenderer::isEmptyFrame(pixels));
+        const bool accepted = drain ? renderer.takePendingFrame(&pixels, &error)
+                                    : renderer.renderFrame({}, {}, {}, &pixels, &error);
+        QVERIFY(!accepted);
+        QVERIFY(pixels.isEmpty());
+        QVERIFY2(error.startsWith(QLatin1String("Rendered frame was empty")), qPrintable(error));
     }
 
     void backpressure_data()

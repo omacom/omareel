@@ -127,6 +127,7 @@ QByteArray ExportRenderer::mapReadback(ReadbackSlot &slot, QString *error)
     std::memcpy(bytes.data(), mapped, m_frameBytes);
     m_glExtra->glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
     slot.frame = -1;
+    if (!checkRenderedFrame(bytes, error)) return {};
     return bytes;
 }
 
@@ -207,7 +208,6 @@ bool ExportRenderer::renderFrame(const QImage &screen, const QImage &camera, con
     if (slot.frame >= 0) {
         QString mapError;
         *pixels = mapReadback(slot, &mapError);
-        if (mapError.isEmpty() && !checkRenderedFrame(*pixels, &mapError)) pixels->clear();
         if (!mapError.isEmpty()) {
             if (error) *error = mapError;
             return false;
@@ -236,7 +236,6 @@ bool ExportRenderer::takePendingFrame(QByteArray *pixels, QString *error)
         if (slot.frame != frame) continue;
         QString readError;
         *pixels = mapReadback(slot, &readError);
-        if (readError.isEmpty() && !checkRenderedFrame(*pixels, &readError)) pixels->clear();
         if (!readError.isEmpty()) {
             if (error) *error = readError;
             return false;
