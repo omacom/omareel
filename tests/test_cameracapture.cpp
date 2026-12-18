@@ -668,6 +668,21 @@ private slots:
         QCOMPARE(pts.split('\n').first(), QByteArray("0"));
     }
 
+    void cameraEncoderDoesNotReportDeadlineDropsAsUnreadable()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        CameraEncoder encoder(directory.filePath("camera.mp4"), {});
+        QVERIFY(encoder.submit(nv12Frame(QSize(64, 48), 100), 1000000));
+        // The stop deadline expired before the encoder thread reached the queue.
+        encoder.m_stopDeadline.store(1);
+        encoder.start();
+        QVERIFY(encoder.wait(5000));
+        QCOMPARE(encoder.encodedFrames(), qint64(0));
+        QCOMPARE(encoder.droppedFrames(), qint64(1));
+        QCOMPARE(encoder.error(), QString());
+    }
+
     void cameraStopWithEncoderCompletionQueued()
     {
         if (!haveFfmpeg()) QSKIP("ffmpeg is not installed");

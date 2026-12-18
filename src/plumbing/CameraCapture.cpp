@@ -530,7 +530,7 @@ void CameraEncoder::run()
         const QString text = errorText();
         if (!text.isEmpty()) qWarning().noquote() << "Camera ffmpeg:" << text;
     }
-    if (!launched && failure.isEmpty() && m_dropped.load() > 0)
+    if (!launched && failure.isEmpty() && unreadable > 0)
         failure = QStringLiteral("Could not map camera frame");
     if (!failure.isEmpty()) {
         requestStop();

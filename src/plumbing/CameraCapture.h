@@ -116,6 +116,8 @@ protected:
     void run() override;
 
 private:
+    friend class ::CameraCaptureTest;
+
     struct Queued {
         QVideoFrame frame;
         qint64 timestampUs = 0;
