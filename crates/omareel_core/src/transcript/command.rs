@@ -100,17 +100,14 @@ pub fn export_subtitles(bundle: &str, output: &str) -> Result<usize, String> {
     };
     let settings = project.as_ref().and_then(|p| p.captions.clone()).unwrap_or_default();
     let cues = captions::build_cues(&transcript, &clips, settings.style);
-    let extension = Path::new(output).extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
-    let text = captions::subtitle_file(&extension, &cues, || {
+    captions::write_subtitles(&cues, output, || {
         let (width, height) = crate::media_probe::probe_video(&qdir::file_path(bundle, "screen.mp4"))
             .map_or((1920, 1080), |info| (info.width, info.height));
         let aspect = project.as_ref().map_or(f64::from(width) / f64::from(height), |project| {
             crate::editor::aspect_ratio(project, width, height)
         });
         captions::AssLook::themed(aspect, &settings)
-    })
-    .ok_or("subtitles must end in .srt, .vtt or .ass")?;
-    crate::compat::qsavefile::save(output, text.as_bytes())?;
+    })?;
     Ok(cues.len())
 }
 

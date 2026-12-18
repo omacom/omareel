@@ -407,14 +407,19 @@ impl AssLook {
     }
 }
 
-/// The subtitle file for `extension` ("srt", "vtt" or "ass", any case), or `None` for another.
-pub fn subtitle_file(extension: &str, cues: &[Cue], look: impl FnOnce() -> AssLook) -> Option<String> {
-    match extension.to_lowercase().as_str() {
-        "srt" => Some(to_srt(cues)),
-        "vtt" => Some(to_vtt(cues)),
-        "ass" => Some(to_ass(cues, &look())),
-        _ => None,
-    }
+/// Writes subtitle cues in the format selected by the output extension.
+pub fn write_subtitles(cues: &[Cue], output: &str, look: impl FnOnce() -> AssLook) -> Result<(), String> {
+    let lower = output.to_ascii_lowercase();
+    let text = if lower.ends_with(".srt") {
+        to_srt(cues)
+    } else if lower.ends_with(".vtt") {
+        to_vtt(cues)
+    } else if lower.ends_with(".ass") {
+        to_ass(cues, &look())
+    } else {
+        return Err("subtitles must end in .srt, .vtt or .ass".into());
+    };
+    crate::compat::qsavefile::save(output, text.as_bytes())
 }
 
 /// `&HAABBGGRR`, ASS's colour, with `opacity` 0 to 1.

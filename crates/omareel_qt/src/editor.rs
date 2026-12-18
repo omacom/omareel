@@ -163,6 +163,7 @@ pub mod qobject {
         #[qproperty(i32, camera_source_height, READ = camera_source_height, CONSTANT)]
         #[qproperty(QString, camera_status, READ = camera_status, CONSTANT)]
         // Speech: the transcript, captions, and trimming pauses and filler words.
+        #[qproperty(bool, speech_running, READ = speech_running, NOTIFY = speech_changed)]
         #[qproperty(bool, has_transcript, READ = has_transcript, NOTIFY = speech_changed)]
         #[qproperty(QString, transcript_summary, READ = transcript_summary, NOTIFY = speech_changed)]
         #[qproperty(i32, pause_count, READ = pause_count, NOTIFY = speech_changed)]
@@ -287,6 +288,7 @@ pub mod qobject {
         fn camera_source_height(self: &Editor) -> i32;
         fn camera_status(self: &Editor) -> QString;
         fn camera_visible(self: &Editor) -> bool;
+        fn speech_running(self: &Editor) -> bool;
         fn has_transcript(self: &Editor) -> bool;
         fn transcript_summary(self: &Editor) -> QString;
         fn pause_count(self: &Editor) -> i32;
@@ -892,7 +894,7 @@ impl qobject::Editor {
         control.hold = Some(hold);
         {
             let mut rust = self.as_mut().rust_mut();
-            rust.speech_running = true;
+            rust.speech_running = transcribe || measure;
             rust.stillness_running |= check_screen;
             if transcribe {
                 rust.transcription_state = "analyzing".into();
@@ -945,9 +947,10 @@ impl qobject::Editor {
         if check_screen && !measure {
             check(known_silences.unwrap_or_default());
         }
-        let worker_thread = thread.clone();
+        if !transcribe && !measure {
+            return;
+        }
         let work = move || {
-            let thread = worker_thread;
             let status = |state: &'static str, message: String, progress: f64| {
                 let _ = thread.queue(move |mut editor| {
                     let mut rust = editor.as_mut().rust_mut();
@@ -965,6 +968,7 @@ impl qobject::Editor {
                         rust.transcription_state.clear();
                         editor.as_mut().transcription_changed();
                     }
+                    editor.as_mut().speech_changed();
                 });
             };
             let audio = match audio::extract_with(&screen_for_audio, &control) {
@@ -1030,7 +1034,15 @@ impl qobject::Editor {
         if std::thread::Builder::new().name("omareel-speech".into()).spawn(work).is_err() {
             let mut rust = self.as_mut().rust_mut();
             rust.speech_running = false;
-            rust.stillness_running = false;
+            if check_screen && measure {
+                rust.stillness_running = false;
+            }
+            if transcribe {
+                rust.transcription_state = "failed".into();
+                rust.transcription_message = "Could not start speech analysis".into();
+                self.as_mut().transcription_changed();
+            }
+            self.as_mut().speech_changed();
         }
     }
 
@@ -1509,6 +1521,10 @@ impl qobject::Editor {
         self.document.as_ref().is_some_and(Document::camera_visible)
     }
 
+    fn speech_running(&self) -> bool {
+        self.speech_running
+    }
+
     fn has_transcript(&self) -> bool {
         self.document.as_ref().is_some_and(|document| document.transcript().is_some())
     }
@@ -1580,18 +1596,18 @@ impl qobject::Editor {
     fn save_subtitles(&self, format: &QString) -> QString {
         let Some(document) = self.document.as_ref() else { return QString::default() };
         let format = format.to_string();
-        let Some(text) = omareel_core::captions::subtitle_file(&format, document.caption_cues(), || {
-            let aspect = f64::from(document.output_width()) / f64::from(document.output_height());
-            omareel_core::captions::AssLook::themed(aspect, &document.captions())
-        }) else {
+        if !matches!(format.to_ascii_lowercase().as_str(), "srt" | "vtt" | "ass") {
             return QString::default();
-        };
+        }
         let video = document.default_export_path("mp4");
         let path = match video.rsplit_once('.') {
             Some((stem, _)) => format!("{stem}.{format}"),
             None => format!("{video}.{format}"),
         };
-        match omareel_core::compat::qsavefile::save(&path, text.as_bytes()) {
+        match omareel_core::captions::write_subtitles(document.caption_cues(), &path, || {
+            let aspect = f64::from(document.output_width()) / f64::from(document.output_height());
+            omareel_core::captions::AssLook::themed(aspect, &document.captions())
+        }) {
             Ok(()) => qstring(&path),
             Err(_) => QString::default(),
         }

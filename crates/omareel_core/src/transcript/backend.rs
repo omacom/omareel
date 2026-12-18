@@ -20,7 +20,7 @@ use super::{estimate_words, split_words, Segment, Transcript, Word, WordTiming};
 use super::job::{self, Stopped};
 pub use super::job::Control;
 use crate::compat::qjson;
-use crate::compat::qstandardpaths;
+use crate::compat::qstandardpaths::{self, writable_location, Location};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -98,19 +98,9 @@ fn env(name: &str) -> String {
     std::env::var(name).unwrap_or_default()
 }
 
-fn config_home() -> PathBuf {
-    let value = env("XDG_CONFIG_HOME");
-    if value.is_empty() { PathBuf::from(env("HOME")).join(".config") } else { PathBuf::from(value) }
-}
-
-fn data_home() -> PathBuf {
-    let value = env("XDG_DATA_HOME");
-    if value.is_empty() { PathBuf::from(env("HOME")).join(".local/share") } else { PathBuf::from(value) }
-}
-
 /// The dictation backend chosen in Omarchy (`omarchy-default-dictation` reads the same file).
 pub fn omarchy_dictation() -> Option<String> {
-    let text = std::fs::read_to_string(config_home().join("omarchy/defaults/dictation")).ok()?;
+    let text = std::fs::read_to_string(PathBuf::from(writable_location(Location::GenericConfig)).join("omarchy/defaults/dictation")).ok()?;
     let name = text.lines().next()?.trim().to_owned();
     if name.is_empty() { None } else { Some(name) }
 }
@@ -180,17 +170,13 @@ pub fn parse_voxtype_config(text: &str) -> VoxtypeConfig {
 }
 
 pub fn voxtype_config() -> VoxtypeConfig {
-    let mut config = std::fs::read_to_string(config_home().join("voxtype/config.toml"))
+    let mut config = std::fs::read_to_string(PathBuf::from(writable_location(Location::GenericConfig)).join("voxtype/config.toml"))
         .map(|text| parse_voxtype_config(&text))
         .unwrap_or_default();
     if config.whisper_model.is_empty() {
         config.whisper_model = "base.en".into();
     }
     config
-}
-
-fn voxtype_models_dir() -> PathBuf {
-    data_home().join("voxtype/models")
 }
 
 /// A Whisper model file for whisper-cli: `OMAREEL_WHISPER_MODEL`, else the one voxtype is set
@@ -205,12 +191,14 @@ pub fn whisper_model() -> Option<(String, String)> {
         let path = PathBuf::from(&explicit);
         return path.is_file().then(|| (explicit.clone(), label(&path)));
     }
+    let data = PathBuf::from(writable_location(Location::GenericData));
+    let voxtype_models = data.join("voxtype/models");
     let voxtype = voxtype_config();
     if voxtype.engine.is_empty() || voxtype.engine == "whisper" {
         let configured = if voxtype.whisper_model.contains('/') {
             PathBuf::from(&voxtype.whisper_model)
         } else {
-            voxtype_models_dir().join(format!("ggml-{}.bin", voxtype.whisper_model))
+            voxtype_models.join(format!("ggml-{}.bin", voxtype.whisper_model))
         };
         if configured.is_file() {
             return Some((configured.to_string_lossy().into_owned(), label(&configured)));
@@ -218,7 +206,7 @@ pub fn whisper_model() -> Option<(String, String)> {
     }
     const PREFERENCE: &[&str] =
         &["large-v3-turbo", "large-v3", "medium.en", "medium", "small.en", "small", "base.en", "base", "tiny.en", "tiny"];
-    let directories = [voxtype_models_dir(), data_home().join("whisper.cpp/models"), data_home().join("whisper-cpp/models")];
+    let directories = [voxtype_models, data.join("whisper.cpp/models"), data.join("whisper-cpp/models")];
     for name in PREFERENCE {
         for directory in &directories {
             let path = directory.join(format!("ggml-{name}.bin"));
@@ -597,8 +585,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new() -> Result<Scratch, String> {
-        let cache = env("XDG_CACHE_HOME");
-        let cache = if cache.is_empty() { PathBuf::from(env("HOME")).join(".cache") } else { PathBuf::from(cache) };
+        let cache = PathBuf::from(writable_location(Location::GenericCache));
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
         let path = cache.join(format!("omareel/transcribe-{}-{nanos}", std::process::id()));
         std::fs::create_dir_all(&path).map_err(|error| format!("{}: {error}", path.display()))?;

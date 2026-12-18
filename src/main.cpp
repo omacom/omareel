@@ -262,11 +262,10 @@ static int exportCommand(const QStringList &arguments)
         else return usage(QStringLiteral("unknown export option %1").arg(arg));
     }
     if (options.outputPath.isEmpty()) return usage(QStringLiteral("export requires -o <file>"));
-    if (options.outputPath.endsWith(QStringLiteral(".srt"), Qt::CaseInsensitive)
+    const bool subtitles = options.outputPath.endsWith(QStringLiteral(".srt"), Qt::CaseInsensitive)
         || options.outputPath.endsWith(QStringLiteral(".vtt"), Qt::CaseInsensitive)
-        || options.outputPath.endsWith(QStringLiteral(".ass"), Qt::CaseInsensitive))
-        return omareel::cli::exportSubtitles(options.bundlePath.toStdString(), options.outputPath.toStdString());
-    if (!options.outputPath.endsWith(QStringLiteral(".mp4"), Qt::CaseInsensitive)
+        || options.outputPath.endsWith(QStringLiteral(".ass"), Qt::CaseInsensitive);
+    if (!subtitles && !options.outputPath.endsWith(QStringLiteral(".mp4"), Qt::CaseInsensitive)
         && !options.outputPath.endsWith(QStringLiteral(".gif"), Qt::CaseInsensitive))
         return usage(QStringLiteral("export output must end in .mp4, .gif, .srt, .vtt or .ass"));
     if (options.fps < 0 || options.width < 0 || options.gifFps < 0 || options.gifWidth < 0)
@@ -276,6 +275,8 @@ static int exportCommand(const QStringList &arguments)
         QStringLiteral("social"), QStringLiteral("studio")};
     if (!options.quality.isEmpty() && !qualities.contains(options.quality))
         return usage(QStringLiteral("invalid quality %1").arg(options.quality));
+    if (subtitles)
+        return omareel::cli::exportSubtitles(options.bundlePath.toStdString(), options.outputPath.toStdString());
 
     Exporter exporter;
     bool success = false;
