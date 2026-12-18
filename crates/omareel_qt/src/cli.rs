@@ -93,7 +93,10 @@ fn skill(args: &[String]) -> i32 {
     use omareel_core::agent::skill;
     match args {
         [] => {
-            let _ = std::io::stdout().lock().write_all(skill::SKILL.as_bytes());
+            if let Err(error) = std::io::stdout().lock().write_all(skill::SKILL.as_bytes()) {
+                let _ = writeln!(std::io::stderr(), "omareel: cannot print the skill: {error}");
+                return 1;
+            }
             0
         }
         [install] if install == "install" => {
