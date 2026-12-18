@@ -1920,6 +1920,26 @@ fn speeding_up_a_quiet_part_applies_its_short_overlap_at_a_split() {
 }
 
 #[test]
+fn speeding_up_before_an_insert_keeps_its_playhead_position() {
+    use crate::transcript::speedup::QuietPart;
+    let world = World::new("editor-speed-up-before-insert");
+    let demo = world.path("demo.mp4");
+    std::fs::write(&demo, b"demo video").unwrap();
+    let mut qt = world.open(&world.bundle("quiet.omareel"));
+    qt.seek(1.0);
+    qt.run(|d| d.insert_media(&demo));
+    qt.seek(1.25);
+    let insert = qt.clip_id(1);
+
+    let part = QuietPart { start: 0.2, end: 0.85, speed: 4.0 };
+    assert_eq!(qt.run(|d| d.speed_up_source_ranges(&[part])), 1);
+    let at = qt.document.output_position();
+    let seek = qt.document.media_seek(at).unwrap();
+    assert_eq!(qt.clip_id(seek.clip_index as usize), insert);
+    assert_eq!(seek.target_ms, 250);
+}
+
+#[test]
 fn transitions_at_cuts_follow_the_project_and_the_clip() {
     use crate::transitions::{Style, PUNCH_SCALE};
     let world = World::new("editor-transitions");

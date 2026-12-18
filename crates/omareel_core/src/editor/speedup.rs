@@ -73,8 +73,8 @@ impl Document {
     /// clip speeds offered (`allowed_clip_speeds`), parts overlapping an earlier one are
     /// skipped, and a piece of a clip that would be left shorter than 0.1 s joins the part next
     /// to it. The first piece of a clip keeps its id (and its transition), the others get new
-    /// ones. The playhead stays on the same moment of the recording. [`Effect::Pause`] comes
-    /// first.
+    /// ones. The playhead stays on the same moment of the recording or inserted video.
+    /// [`Effect::Pause`] comes first.
     pub fn speed_up_source_ranges(&mut self, parts: &[QuietPart]) -> usize {
         let allowed = allowed_clip_speeds();
         let mut parts: Vec<QuietPart> = parts
@@ -140,11 +140,17 @@ impl Document {
         }
         self.emit(Effect::Pause);
         let source = self.source_position();
-        let in_insert = self.clip_is_media(self.clip_for_output(self.output_position).0);
+        let insert = self
+            .media_seek(self.output_position)
+            .filter(|seek| seek.media.is_some())
+            .map(|seek| (self.project.clips[seek.clip_index as usize].id.clone(), seek.source));
         self.snapshot("");
         self.project.clips = clips;
         self.changed(false);
-        let kept = if in_insert { -1.0 } else { self.source_to_output(source, -1) };
+        let kept = match insert {
+            Some((id, media_time)) => self.source_to_output(media_time, self.clip_index(&id)),
+            None => self.source_to_output(source, -1),
+        };
         let at = if kept >= 0.0 { kept } else { cpp::min(self.output_position, self.duration()) };
         self.emit(Effect::Seek(at));
         self.emit(Effect::SelectionChanged);
