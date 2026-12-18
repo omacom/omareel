@@ -463,10 +463,6 @@ impl ScreenCapture {
         self.paused = paused;
     }
 
-    pub fn paused(&self) -> bool {
-        self.paused
-    }
-
     fn encoder_pid(&self) -> libc::pid_t {
         self.encoder.as_ref().map_or(-1, |encoder| encoder.pid)
     }

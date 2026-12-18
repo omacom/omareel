@@ -86,7 +86,6 @@ ApplicationWindow {
                 Binding on opacity { when: recordingBar.paused; value: 1 }
             }
             Label {
-                id: elapsedLabel
                 Layout.leftMargin: 4
                 Layout.rightMargin: 6
                 text: recordingBar.paused ? "Paused" : recordingBar.elapsed

@@ -248,6 +248,12 @@ impl ExportJob {
             return Err(probe_error);
         }
 
+        let capture = qfile::read_all(qdir::file_path(&bundle, "capture.json"))
+            .ok()
+            .and_then(|bytes| qjson::object_from_json(&bytes))
+            .unwrap_or_default();
+        let screen_first = capture.value("first_frame_us").to_variant_long_long();
+        let camera = capture.value("camera").to_object();
         let project_path = qdir::file_path(&bundle, "project.json");
         let mut project;
         if FileInfo::new(&project_path).is_file() {
@@ -257,8 +263,7 @@ impl ExportJob {
         } else {
             project = Project::defaults(&qdir::dir_name(&bundle), media.duration);
             project.camera.enabled = FileInfo::new(&camera_path).is_file();
-            if let Ok(bytes) = qfile::read_all(qdir::file_path(&bundle, "capture.json")) {
-                let camera = qjson::object_from_json(&bytes).unwrap_or_default().value("camera").to_object();
+            if !camera.is_empty() {
                 let rotation = camera.value("rotation").to_int(0);
                 if matches!(rotation, 0 | 90 | 180 | 270) {
                     project.camera.rotation = rotation;
@@ -275,20 +280,12 @@ impl ExportJob {
             // The recording's pauses and retakes are cut, as the editor's new project cuts them
             // (a bundle exported without ever being opened mustn't show what was paused), and
             // the zooms are made for what is left, as the editor makes them.
-            let capture = qfile::read_all(qdir::file_path(&bundle, "capture.json"))
-                .ok()
-                .and_then(|bytes| qjson::object_from_json(&bytes))
-                .unwrap_or_default();
             let marks = crate::recording_marks::RecordingMarks::load_bundle(&qdir::absolute_path(&bundle))
                 .made_by(capture.value("stopped_us").to_variant_long_long());
             if marks.is_empty() {
                 project.zooms = zoom_timeline::generate(&clicks, media.duration);
             } else {
-                if project.clips.is_empty() {
-                    project.clips = vec![Clip { id: "c1".into(), in_: 0.0, out: media.duration, speed: 1.0, ..Clip::default() }];
-                }
-                let first_frame_us = capture.value("first_frame_us").to_variant_long_long();
-                crate::editor::apply_recording_marks(&mut project, &marks, first_frame_us, media.duration);
+                crate::editor::apply_recording_marks(&mut project, &marks, screen_first, media.duration);
                 project.zooms = crate::editor::generate_visible_zooms(&clicks, &project.clips, media.duration);
             }
         }
@@ -311,19 +308,14 @@ impl ExportJob {
         }
 
         let input = InputLog::load_bundle(&qdir::absolute_path(&bundle), media.duration)?;
-        let mut capture_fps = 60.0;
-        let mut capture_scale = 1.0;
-        let mut camera_offset = 0.0;
-        if let Ok(bytes) = qfile::read_all(qdir::file_path(&bundle, "capture.json")) {
-            let capture = qjson::object_from_json(&bytes).unwrap_or_default();
-            capture_fps = capture.value("fps").to_double(60.0);
-            capture_scale = capture.value("scale").to_double(1.0);
-            let screen_first = capture.value("first_frame_us").to_variant_long_long();
-            let camera_first = capture.value("camera").to_object().value("first_frame_us").to_variant_long_long();
-            if screen_first > 0 && camera_first > 0 {
-                camera_offset = camera_first.wrapping_sub(screen_first) as f64 / 1000000.0;
-            }
-        }
+        let capture_fps = capture.value("fps").to_double(60.0);
+        let capture_scale = capture.value("scale").to_double(1.0);
+        let camera_first = camera.value("first_frame_us").to_variant_long_long();
+        let camera_offset = if screen_first > 0 && camera_first > 0 {
+            camera_first.wrapping_sub(screen_first) as f64 / 1000000.0
+        } else {
+            0.0
+        };
         let camera_media =
             if FileInfo::new(&camera_path).is_file() { plan::probe(&camera_path).0 } else { MediaInfo::default() };
         let camera_full_frame = project.clips.iter().any(|clip| clip.layout == "camera");
