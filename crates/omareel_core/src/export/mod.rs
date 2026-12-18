@@ -205,7 +205,7 @@ pub struct ExportJob {
     timeline: ClipTimeline,
     output_duration: f64,
     inserts: HashMap<String, VideoInfo>,
-    /// The music's file, when the project has music and the output has sound.
+    /// The music's file, when there is music to play in an MP4 export.
     music_path: Option<String>,
     input: InputLog,
     camera_offset: f64,
@@ -299,8 +299,10 @@ impl ExportJob {
         let mut music_path = None;
         if let Some(music) = project.music.as_ref().filter(|_| !gif) {
             let path = qdir::file_path(&bundle, &music.file);
-            media_probe::probe_audio(&path).map_err(|error| format!("Music: {error}"))?;
-            music_path = Some(path);
+            let duration = media_probe::probe_audio(&path).map_err(|error| format!("Music: {error}"))?;
+            if music.loop_ || music.start < duration {
+                music_path = Some(path);
+            }
         }
 
         let input = InputLog::load_bundle(&qdir::absolute_path(&bundle), media.duration)?;

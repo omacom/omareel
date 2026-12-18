@@ -539,6 +539,27 @@ private slots:
         project.insert(QStringLiteral("music"), music);
         QVERIFY2(ProjectJson::save(project, projectPath, &error), qPrintable(error));
 
+        // A non-looping start beyond the track leaves a silent video without an audio stream.
+        QJsonObject silent = project;
+        ProjectJson::set(silent, {"audio", "desktop"}, false);
+        ProjectJson::set(silent, {"audio", "mic"}, false);
+        QJsonObject pastEndMusic = music;
+        pastEndMusic.insert(QStringLiteral("loop"), false);
+        pastEndMusic.insert(QStringLiteral("start"), 1.5);
+        silent.insert(QStringLiteral("music"), pastEndMusic);
+        QVERIFY2(ProjectJson::save(silent, projectPath, &error), qPrintable(error));
+        const QString pastEnd = temporary.filePath(QStringLiteral("past-end.mp4"));
+        QVERIFY2(exportBundle(bundle, pastEnd, &error), qPrintable(error));
+        QVERIFY2(qAbs(probeDuration(pastEnd) - 2.5) < 0.06, qPrintable(QString::number(probeDuration(pastEnd))));
+        QProcess audioStreams;
+        audioStreams.start(QStringLiteral("ffprobe"), {QStringLiteral("-v"), QStringLiteral("error"),
+            QStringLiteral("-select_streams"), QStringLiteral("a"), QStringLiteral("-show_entries"),
+            QStringLiteral("stream=index"), QStringLiteral("-of"), QStringLiteral("csv=p=0"), pastEnd});
+        QVERIFY(audioStreams.waitForFinished(15000));
+        QCOMPARE(audioStreams.exitCode(), 0);
+        QVERIFY(audioStreams.readAllStandardOutput().trimmed().isEmpty());
+        QVERIFY2(ProjectJson::save(project, projectPath, &error), qPrintable(error));
+
         // Missing music fails the export early, saying so.
         QVERIFY(QFile::remove(QDir(bundle).filePath(QStringLiteral("media/song.wav"))));
         QVERIFY(!exportBundle(bundle, temporary.filePath(QStringLiteral("missing.mp4")), &error));
