@@ -118,7 +118,7 @@ public:
 private:
     struct ReadbackSlot { unsigned int buffer = 0; int frame = -1; };
     QByteArray mapReadback(ReadbackSlot &slot, QString *error);
-    bool checkFirstFrame(const QByteArray &pixels, QString *error);
+    bool checkRenderedFrame(const QByteArray &pixels, QString *error);
 
     int m_width = 0;
     int m_height = 0;
@@ -144,7 +144,6 @@ private:
     QOpenGLExtraFunctions *m_glExtra = nullptr;
     int m_frame = 0;
     int m_pendingFrame = -1;
-    bool m_checkedFirstFrame = false;
     Timing m_timing;
 };
 
