@@ -21,7 +21,7 @@ use super::stillness::ScreenCheck;
 use crate::compat::qjson::{self, Format, Object, Value};
 use crate::compat::{qdir, qsavefile};
 use std::io::Read;
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Bumped when the speech finder or the screen check changes what they find.
 pub const VERSION: i32 = 2;
@@ -80,6 +80,7 @@ pub struct Entry {
     directory: String,
     key: String,
     video: String,
+    observed_at: SystemTime,
 }
 
 impl Entry {
@@ -87,8 +88,9 @@ impl Entry {
     /// video cannot be read.
     pub fn new(cache_location: &str, video: &str) -> Option<Entry> {
         let video = qdir::absolute_path(video);
+        let observed_at = SystemTime::now();
         let key = format!("{}-{}", path_tag(&video), identity(&video)?);
-        Some(Entry { directory: directory(cache_location), key, video })
+        Some(Entry { directory: directory(cache_location), key, video, observed_at })
     }
 
     pub fn key(&self) -> &str {
@@ -111,6 +113,9 @@ impl Entry {
     }
 
     fn write(&self, kind: &str, members: Vec<(&str, Value)>) -> Result<(), String> {
+        if !identity(&self.video).is_some_and(|identity| self.key.ends_with(&identity)) {
+            return Ok(());
+        }
         if !qdir::mkpath(&self.directory) {
             return Err(format!("could not make {}", self.directory));
         }
@@ -123,16 +128,12 @@ impl Entry {
         Ok(())
     }
 
-    /// Removes this kind's entries for the same video under other keys (the video changed, so
-    /// they can't be read again), and any entry unused for [`UNUSED_FOR`]. Older entries are
-    /// told apart by name; only entries older than this one go, so an editor still holding the
-    /// previous version of a video never removes the newer entry another one wrote.
+    /// Prunes unused entries and same-path measurements that predate this read of the video.
     fn remove_older(&self, kind: &str) {
         let Ok(entries) = std::fs::read_dir(&self.directory) else { return };
         let suffix = format!(".{kind}.json");
         let prefix = format!("{}-", path_tag(&self.video));
-        let own = std::fs::metadata(self.path(kind)).and_then(|m| m.modified()).ok();
-        let now = std::time::SystemTime::now();
+        let now = SystemTime::now();
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
             if !name.ends_with(".json") || name.starts_with(&self.key) {
@@ -142,7 +143,7 @@ impl Entry {
             let unused = modified.is_some_and(|m| now.duration_since(m).unwrap_or_default() > UNUSED_FOR);
             let superseded = name.starts_with(&prefix)
                 && name.ends_with(&suffix)
-                && matches!((modified, own), (Some(theirs), Some(ours)) if theirs <= ours);
+                && modified.is_some_and(|mtime| mtime < self.observed_at);
             if unused || superseded {
                 let _ = std::fs::remove_file(entry.path());
             }
@@ -224,6 +225,23 @@ mod tests {
         Entry::new(&cache, &video).unwrap().store_speech(&[(0.0, 1.0)]).unwrap();
         assert!(!stale.exists(), "unused for 60 days");
         assert!(newer.exists(), "written after ours: not ours to remove");
+    }
+
+    #[test]
+    fn a_late_measurement_keeps_the_current_video_cached() {
+        let dir = scratch("late");
+        let cache = dir.join("cache").to_string_lossy().into_owned();
+        let video = dir.join("screen.mp4");
+        let video = video.to_str().unwrap();
+        std::fs::write(video, [1]).unwrap();
+        let previous = Entry::new(&cache, video).unwrap();
+        std::fs::write(video, [2]).unwrap();
+        let current = Entry::new(&cache, video).unwrap();
+        current.store_speech(&[(2.0, 3.0)]).unwrap();
+        previous.store_speech(&[(0.0, 1.0)]).unwrap();
+        assert_eq!(current.speech(), Some(vec![(2.0, 3.0)]));
+        assert_eq!(previous.speech(), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
