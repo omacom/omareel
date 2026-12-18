@@ -233,7 +233,7 @@ private slots:
             import Omareel
             Window {
                 width: 900; height: 600; visible: true
-                PreviewPane { anchors.fill: parent; cropMode: false }
+                PreviewPane { objectName: "preview"; anchors.fill: parent; cropMode: false }
             })", QUrl());
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         std::unique_ptr<QObject> object(component.create());
@@ -284,6 +284,18 @@ private slots:
         QCOMPARE(qRound(target().value(QStringLiteral("x")).toDouble() * 100), 60);
         QCOMPARE(qRound(target().value(QStringLiteral("y")).toDouble() * 100), 30);
         QTRY_VERIFY(markerAt(point));
+
+        editor.setProjectValue(QStringLiteral("aspect"), QStringLiteral("9:16"), false);
+        QVERIFY(editor.setReframe(QStringLiteral("follow")));
+        QTRY_VERIFY(composition->property("reframed").toBool());
+        auto *preview = window->findChild<QQuickItem *>(QStringLiteral("preview"));
+        QVERIFY(preview && preview->setProperty("cropMode", true));
+        QCOMPARE(composition->width(), qreal(editor.sourceWidth()));
+        QCOMPARE(composition->height(), qreal(editor.sourceHeight()));
+        QCOMPARE(composition->property("sourceAspect").toDouble(), qreal(editor.sourceWidth()) / editor.sourceHeight());
+        QVERIFY(!composition->property("reframed").toBool());
+        QVERIFY(preview->setProperty("cropMode", false));
+        QTRY_VERIFY(composition->property("reframed").toBool());
     }
 
     void zoomTrackDragUsesTrackCoordinates()

@@ -6,6 +6,10 @@ import Omareel.Ui
 FocusScope {
     id: root
     required property bool cropMode
+    // Crop handles are in recording coordinates. Keep the whole source visible during the edit.
+    readonly property bool showCropSource: cropMode && editor.project.reframe === "follow"
+    readonly property real previewWidth: showCropSource ? editor.sourceWidth : editor.outputWidth
+    readonly property real previewHeight: showCropSource ? editor.sourceHeight : editor.outputHeight
     function grabPreview(callback) {
         previewFrame.grabToImage(callback, Qt.size(640, 360))
     }
@@ -56,16 +60,16 @@ FocusScope {
         id: previewFrame
         anchors.centerIn: parent
         height: Math.min(parent.height, 620,
-                         parent.width * editor.outputHeight / Math.max(1, editor.outputWidth))
-        width: height * editor.outputWidth / Math.max(1, editor.outputHeight)
+                         parent.width * root.previewHeight / Math.max(1, root.previewWidth))
+        width: height * root.previewWidth / Math.max(1, root.previewHeight)
         color: theme.normalFill
         radius: theme.radius
         clip: true
         Item {
             id: scaled
             anchors.centerIn: parent
-            width: editor.outputWidth
-            height: editor.outputHeight
+            width: root.previewWidth
+            height: root.previewHeight
             scale: parent.width / width
             readonly property var selectedZoom: {
                 for (let i = 0; i < editor.zooms.length; ++i)
@@ -98,6 +102,7 @@ FocusScope {
                 objectName: "previewComposition"
                 anchors.fill: parent
                 nativePreview: true
+                showCropSource: root.showCropSource
                 Component.onCompleted: {
                     editor.attachVideoOutput(videoOutput)
                     editor.attachCameraVideoOutput(cameraVideoOutput)
@@ -106,7 +111,7 @@ FocusScope {
             }
             MouseArea {
                 anchors.fill: parent
-                enabled: editor.pickingZoomTarget
+                enabled: !root.showCropSource && editor.pickingZoomTarget
                 cursorShape: Qt.CrossCursor
                 onPressed: root.forceActiveFocus()
                 onClicked: {
@@ -117,7 +122,7 @@ FocusScope {
             Rectangle {
                 id: manualTargetMarker
                 objectName: "zoomTargetMarker"
-                visible: scaled.selectedZoom && typeof scaled.selectedZoom.target === "object"
+                visible: !root.showCropSource && scaled.selectedZoom && typeof scaled.selectedZoom.target === "object"
                 readonly property real targetX: visible ? Number(scaled.selectedZoom.target.x) : .5
                 readonly property real targetY: visible ? Number(scaled.selectedZoom.target.y) : .5
                 readonly property point scenePoint: scaled.sceneFromTarget(targetX, targetY)

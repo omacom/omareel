@@ -11,14 +11,15 @@ Item {
     readonly property alias cameraVideoOutput: cameraOverlay.cameraVideoOutput
     readonly property alias mediaVideoOutput: mediaLayer.videoOutput
     property bool nativePreview: false
+    property bool showCropSource: false
     width: comp.outputWidth
     height: comp.outputHeight
     property real ref: height / 1080
     // Auto-reframe (crates/omareel_core/src/reframe.rs): the frame fills the canvas with a
     // window of the crop that follows the action; a zoom is part of that window, not a scale.
-    readonly property bool reframed: comp.zoom.reframe === true
+    readonly property bool reframed: !showCropSource && comp.zoom.reframe === true
     readonly property bool portrait: height > width
-    readonly property var viewCrop: reframed
+    readonly property var viewCrop: showCropSource ? ({ x: 0, y: 0, w: 1, h: 1 }) : reframed
         ? ({ x: comp.project.crop.x + comp.zoom.rx * comp.project.crop.w,
              y: comp.project.crop.y + comp.zoom.ry * comp.project.crop.h,
              w: comp.zoom.rw * comp.project.crop.w,
@@ -34,7 +35,7 @@ Item {
     }
     // The frame's scale and its fixed point (normalised to the frame) for a zoom; reframed, a
     // zoom is the window's size instead. PreviewPane maps clicks back through these.
-    readonly property real zoomScale: reframed ? 1 : comp.zoom.scale
+    readonly property real zoomScale: reframed || showCropSource ? 1 : comp.zoom.scale
     readonly property point zoomOrigin: {
         const o = inView({ x: comp.zoom.cx, y: comp.zoom.cy })
         return Qt.point(Math.max(0, Math.min(1, o.x)), Math.max(0, Math.min(1, o.y)))
@@ -44,7 +45,7 @@ Item {
     // region therefore gets a proportionally large cursor instead of a microscopic one.
     property real cursorRef: (comp.captureScale > 0 ? comp.captureScale : 1)
                              * videoWidth / Math.max(1, comp.sourceWidth * viewCrop.w)
-    property bool noBackground: comp.project.background.type === "none"
+    property bool noBackground: showCropSource || comp.project.background.type === "none"
     property real pad: noBackground ? 0 : Math.min(width, height) * comp.project.frame.padding
     property real availableWidth: width - 2 * pad
     property real availableHeight: height - 2 * pad
@@ -57,11 +58,11 @@ Item {
         : Math.max(1, Math.min(availableWidth - 2 * borderWidth,
                               (availableHeight - 2 * borderWidth) * sourceAspect))
     property real videoHeight: noBackground ? height : videoWidth / sourceAspect
-    readonly property bool cameraShown: comp.cameraAvailable && comp.cameraVisible
+    readonly property bool cameraShown: !showCropSource && comp.cameraAvailable && comp.cameraVisible
     // How far the current clip's layout has grown the camera to full frame.
     readonly property real cameraFull: cameraShown ? comp.layout.cameraFull : 0
     // An inserted video replaces the recording, its camera and keys while it plays.
-    readonly property bool mediaActive: comp.media.active
+    readonly property bool mediaActive: !showCropSource && comp.media.active
     // Once the camera or an inserted video covers the canvas, nothing beneath needs drawing.
     readonly property bool screenCovered: cameraFull >= 1 || mediaActive
     readonly property bool backgroundCovered: cameraFull >= 1
@@ -70,7 +71,7 @@ Item {
 
     Background {
         anchors.fill: parent
-        visible: !composition.backgroundCovered
+        visible: !composition.showCropSource && !composition.backgroundCovered
         settings: comp.project.background
         softwareRendering: comp.softwareRendering
         loadAsynchronously: composition.nativePreview
@@ -80,7 +81,7 @@ Item {
         id: stage
         anchors.fill: parent
         visible: !composition.screenCovered
-        layer.enabled: !comp.softwareRendering && comp.project.zoomStyle.motionBlur > 0
+        layer.enabled: !composition.showCropSource && !comp.softwareRendering && comp.project.zoomStyle.motionBlur > 0
             && comp.zoom.velocity > 0.01
         layer.effect: MultiEffect {
             blurEnabled: true
@@ -107,6 +108,7 @@ Item {
             nativePreview: composition.nativePreview
         }
         CursorOverlay {
+            visible: !composition.showCropSource
             x: frame.x
             y: frame.y
             width: frame.width
@@ -149,7 +151,7 @@ Item {
         nativePreview: composition.nativePreview
     }
     KeystrokeOverlay {
-        visible: comp.project.keystrokes.enabled && comp.keystrokePills.length > 0
+        visible: !composition.showCropSource && comp.project.keystrokes.enabled && comp.keystrokePills.length > 0
             && !composition.screenCovered
         opacity: 1 - composition.cameraFull
         pills: comp.keystrokePills
