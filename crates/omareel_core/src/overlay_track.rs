@@ -90,13 +90,6 @@ pub fn blur_near(overlay: &Overlay, source_time: f64, pad: f64) -> bool {
     source_time >= overlay.start - pad && source_time < overlay.end + pad
 }
 
-/// The blur regions the exporter bakes into a recording frame that the timeline puts at
-/// `source_time`: those whose span, widened by `pad` ([`export_blur_pad`]) either way, takes
-/// it in.
-pub fn redactions_near(overlays: &[Overlay], source_time: f64, pad: f64) -> Vec<&Overlay> {
-    overlays.iter().filter(|overlay| overlay.kind == "blur" && blur_near(overlay, source_time, pad)).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,8 +120,8 @@ mod tests {
         let blur = overlay("blur", 1.0, 3.0);
         assert_eq!(blur.opacity_at(1.0), 1.0);
         assert_eq!(blur.opacity_at(2.999), 1.0);
-        assert_eq!(redactions_near(&[blur.clone()], 0.99, 0.0).len(), 0);
-        assert_eq!(redactions_near(&[blur], 1.0, 0.0).len(), 1);
+        assert!(!blur_near(&blur, 0.99, 0.0));
+        assert!(blur_near(&blur, 1.0, 0.0));
     }
 
     #[test]
@@ -149,8 +142,8 @@ mod tests {
         assert!((export_blur_pad(60.0, 30.0, 2.0) - (1.0 / 60.0 + 4.0 / 30.0)).abs() < 1e-5);
         assert!((export_blur_pad(0.0, 60.0, 1.0) - (0.1 + 2.0 / 60.0)).abs() < 1e-5);
         assert!((export_blur_pad(1000.0, 60.0, 1.0) - 0.05).abs() < 1e-5);
-        assert_eq!(redactions_near(&items, 2.0 - pad + 1e-4, pad).len(), 1);
-        assert_eq!(redactions_near(&items, 4.0 + pad - 1e-4, pad).len(), 1);
-        assert!(redactions_near(&items, 4.0 + pad + 1e-4, pad).is_empty());
+        assert!(blur_near(&items[0], 2.0 - pad + 1e-4, pad));
+        assert!(blur_near(&items[0], 4.0 + pad - 1e-4, pad));
+        assert!(!blur_near(&items[0], 4.0 + pad + 1e-4, pad));
     }
 }

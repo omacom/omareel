@@ -1086,6 +1086,9 @@ fn image(pixels: Vec<u8>, width: i32, height: i32, yuv: Option<YuvLayout>) -> Im
 /// be a frame or two away from the time the timeline names.
 fn redacted(decoded: Option<&Image>, work: &DecodePlan, times: &[(f64, f64)]) -> Option<Image> {
     let image = decoded?;
+    if work.redactions.is_empty() {
+        return Some(image.clone());
+    }
     let pads: Vec<(f64, f64)> = times
         .iter()
         .map(|&(source_time, speed)| (source_time, overlay_track::export_blur_pad(work.media.fps, f64::from(work.fps), speed)))
