@@ -1171,6 +1171,15 @@ private slots:
                                           Q_ARG(QVariant, point.x()), Q_ARG(QVariant, point.y())));
         QVERIFY(hit.toMap().isEmpty());
         QVERIFY(layer->property("selected").toMap().isEmpty());
+
+        QVERIFY(editor.setClipLayout(clipId, QStringLiteral("default")));
+        const QVariantMap canvas{{"x", 0.0}, {"y", 0.0}, {"w", 1.0}, {"h", 1.0}};
+        const QString top = editor.addOverlay(QStringLiteral("text"), 0, 1, QVariantMap{{"rect", canvas}});
+        QVERIFY(!top.isEmpty());
+        QVERIFY(!editor.addOverlay(QStringLiteral("box"), 0, 1, QVariantMap{}).isEmpty());
+        QVERIFY(QMetaObject::invokeMethod(layer, "hitAt", Q_RETURN_ARG(QVariant, hit),
+                                          Q_ARG(QVariant, point.x()), Q_ARG(QVariant, point.y())));
+        QCOMPARE(hit.toMap().value("id").toString(), top);
     }
 
     // The Overlays lane: dragging a block moves a frame-anchored overlay along the output, its

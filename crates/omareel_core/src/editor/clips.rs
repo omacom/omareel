@@ -99,6 +99,7 @@ impl Document {
         left.out = source;
         right.in_ = source;
         right.id = self.next_id("c");
+        self.clear_overlay_selection();
         self.selected_clip_id = right.id.clone();
         self.project.clips[i] = left;
         self.project.clips.insert(i + 1, right);
@@ -169,6 +170,7 @@ impl Document {
         let clip_end = clip_start + (clip.out - clip.in_) / clip.speed;
         self.cut_frame_overlays(clip_start, clip_end);
         self.project.clips.remove(i);
+        self.clear_overlay_selection();
         self.selected_clip_id = self.project.clips[i.min(self.project.clips.len() - 1)].id.clone();
         self.emit(Effect::Seek(cpp::min(self.output_position, self.duration())));
         self.changed(false);
@@ -240,6 +242,7 @@ impl Document {
             self.project.zooms = surviving;
         }
         let at = cpp::min(from, self.duration());
+        self.clear_overlay_selection();
         self.selected_clip_id = self.project.clips[self.clip_for_output(at).0 as usize].id.clone();
         self.selected_zoom_id.clear();
         self.selected_zoom_ids.clear();
@@ -265,6 +268,7 @@ impl Document {
         let second = index.max(other) as usize;
         self.project.clips[first].out = self.project.clips[second].out;
         self.project.clips.remove(second);
+        self.clear_overlay_selection();
         self.selected_clip_id = self.project.clips[first].id.clone();
         self.changed(false);
         self.emit(Effect::SelectionChanged);
@@ -365,6 +369,7 @@ impl Document {
         let other = index + if direction < 0 { -1 } else { 1 };
         self.snapshot("");
         self.project.clips.swap(index as usize, other as usize);
+        self.clear_overlay_selection();
         self.selected_clip_id = id.to_owned();
         self.changed(false);
         let start = self.timeline().output_time(other, self.project.clips[other as usize].in_);
@@ -455,6 +460,7 @@ impl Document {
             media: imported.path,
             ..Clip::default()
         };
+        self.clear_overlay_selection();
         self.selected_clip_id = insert.id.clone();
         self.project.clips.insert(insert_at, insert);
         self.selected_zoom_id.clear();

@@ -218,7 +218,9 @@ Item {
         opacity: modelData.opacity
         Background {
             anchors.fill: parent
-            settings: host.backgroundSettings
+            settings: host.backgroundSettings.type === "none"
+                ? {type: "color", color: host.colors.background}
+                : host.backgroundSettings
             softwareRendering: host.softwareRendering
             loadAsynchronously: host.nativePreview
         }

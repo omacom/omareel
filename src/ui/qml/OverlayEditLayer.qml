@@ -20,8 +20,8 @@ Item {
     readonly property real originX: frameX + editor.zoom.cx * composition.videoWidth
     readonly property real originY: frameY + editor.zoom.cy * composition.videoHeight
     readonly property var visibleItems: composition.screenCovered
-        ? editor.visibleOverlays.filter(item => item.anchor !== "screen")
-        : editor.visibleOverlays
+        ? composition.frameOverlays
+        : composition.screenOverlays.concat(composition.frameOverlays)
     readonly property var selected: {
         const items = root.visibleItems
         for (let i = 0; i < items.length; ++i)
@@ -114,8 +114,14 @@ Item {
     // The overlay under a point: the topmost showing (later ones draw on top), cards last.
     function hitAt(x, y) {
         const items = root.visibleItems
+        const screenX = originX + zoomScale * (frameX - originX)
+        const screenY = originY + zoomScale * (frameY - originY)
+        const overScreen = x >= screenX && y >= screenY
+            && x <= screenX + composition.videoWidth * zoomScale
+            && y <= screenY + composition.videoHeight * zoomScale
         let card = null
         for (let i = items.length - 1; i >= 0; --i) {
+            if (items[i].anchor === "screen" && !overScreen) continue
             const area = bounds(items[i])
             if (x < area.x || y < area.y || x > area.x + area.width || y > area.y + area.height) continue
             if (items[i].kind !== "card") return items[i]

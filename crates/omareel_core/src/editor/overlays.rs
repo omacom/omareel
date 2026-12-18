@@ -81,12 +81,8 @@ impl Document {
         let id = overlay.id.clone();
         self.snapshot("");
         self.project.overlays.push(overlay);
-        self.selected_overlay_id = id.clone();
-        self.selected_clip_id.clear();
-        self.selected_zoom_id.clear();
-        self.selected_zoom_ids.clear();
+        self.set_selected_overlay_id(&id);
         self.changed(false);
-        self.emit(Effect::SelectionChanged);
         id
     }
 

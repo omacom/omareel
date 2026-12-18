@@ -69,6 +69,7 @@ impl Document {
         let id = zoom.id.clone();
         self.project.zooms.push(zoom);
         qdir::std_sort(&mut self.project.zooms, &|a: &ZoomSegment, b: &ZoomSegment| a.start < b.start);
+        self.clear_overlay_selection();
         self.selected_zoom_id = id.clone();
         self.selected_zoom_ids = vec![id.clone()];
         self.changed(true);
@@ -178,6 +179,7 @@ impl Document {
             self.project.zooms[i.min(self.project.zooms.len() - 1)].id.clone()
         };
         if !self.selected_zoom_id.is_empty() {
+            self.clear_overlay_selection();
             self.selected_zoom_ids = vec![self.selected_zoom_id.clone()];
         }
         self.changed(true);
@@ -194,6 +196,9 @@ impl Document {
         self.selected_zoom_id = self.project.zooms.first().map(|zoom| zoom.id.clone()).unwrap_or_default();
         self.selected_zoom_ids =
             if self.selected_zoom_id.is_empty() { Vec::new() } else { vec![self.selected_zoom_id.clone()] };
+        if !self.selected_zoom_id.is_empty() {
+            self.clear_overlay_selection();
+        }
         self.changed(true);
         self.emit(Effect::SelectionChanged);
     }

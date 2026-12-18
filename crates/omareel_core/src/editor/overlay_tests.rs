@@ -49,6 +49,25 @@ fn add_picks_the_time_base_from_the_anchor() {
 }
 
 #[test]
+fn new_timeline_items_replace_the_annotation_selection() {
+    let world = World::new("overlay-selection");
+    let mut qt = world.open(&world.bundle("editor.omareel"));
+    let annotation = qt.run(|d| d.add_overlay_at("box", 0.0, 1.0));
+    let zoom = qt.run(|d| d.add_zoom_at(0.0, 1.0));
+    assert!(!zoom.is_empty());
+    assert!(qt.document.selected_overlay_id().is_empty());
+    qt.run(|d| d.set_picking_zoom_target(true));
+    assert!(qt.document.picking_zoom_target());
+    let second = qt.run(|d| d.add_overlay_at("text", 0.0, 1.0));
+    assert_eq!(qt.document.selected_overlay_id(), second);
+    assert!(!qt.document.picking_zoom_target());
+    qt.seek(1.0);
+    assert!(qt.run(Document::split_at_playhead));
+    assert!(qt.document.selected_overlay_id().is_empty());
+    assert!(qt.document.overlay(&annotation).is_some());
+}
+
+#[test]
 fn edits_are_one_undo_step_each_and_drags_coalesce() {
     let world = World::new("overlay-undo");
     let mut qt = world.open(&world.bundle("editor.omareel"));
