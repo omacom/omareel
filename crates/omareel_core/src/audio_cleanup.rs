@@ -339,6 +339,7 @@ pub fn close_enough(a: &LoudnessMeasurement, b: &LoudnessMeasurement) -> bool {
         && (a.true_peak - b.true_peak).abs() <= 0.5
         && (a.range - b.range).abs() <= 1.0
         && (a.threshold - b.threshold).abs() <= 1.0
+        && (a.offset - b.offset).abs() <= 0.5
 }
 
 /// Makes the preview's cleaned sound at a low priority: the recording's, denoised (as one
@@ -923,6 +924,9 @@ mod tests {
         let nudged = LoudnessMeasurement { integrated: applied.integrated + 0.3, ..applied };
         let again = CleanAudioJob { id: 2, previous: Some(nudged), ..job.clone() };
         assert_eq!(again.run().unwrap().applied, Some(nudged));
+        let different_offset = LoudnessMeasurement { offset: applied.offset + 2.0, ..applied };
+        let again = CleanAudioJob { id: 3, previous: Some(different_offset), ..job };
+        assert_eq!(again.run().unwrap().applied, Some(applied));
         let _ = std::fs::remove_dir_all(dir);
     }
 

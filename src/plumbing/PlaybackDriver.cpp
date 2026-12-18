@@ -320,11 +320,16 @@ void PlaybackDriver::follow(Player which, bool seek)
     if (other.player.playbackRate() != leader.playbackRate()) other.player.setPlaybackRate(leader.playbackRate());
     // A seek into an inserted video still opening: the other sound is there already.
     const qint64 target = which == Media && m_pendingMediaSeekMs >= 0 ? m_pendingMediaSeekMs : leader.position();
+    const qint64 duration = other.player.duration();
+    if (duration > 0 && target >= duration) {
+        if (other.player.playbackState() == QMediaPlayer::PlayingState) other.player.pause();
+        return;
+    }
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     // Two players drift apart a little; a correction is a seek, which is heard, so only past
     // lip-sync tolerance and at most once a second.
     const bool drifted = playing && std::abs(other.player.position() - target) > 90 && now - other.correctedAt > 1000;
-    if (seek || drifted) {
+    if (seek || drifted || (playing && other.player.mediaStatus() == QMediaPlayer::EndOfMedia)) {
         if (drifted) other.correctedAt = now;
         other.player.setPosition(target);
     }

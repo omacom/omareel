@@ -91,8 +91,6 @@ pub struct CleanAudio {
     /// What the files playing now were normalised with, and for which settings.
     applied: Option<(CleanSettings, LoudnessMeasurement)>,
     running: Option<Running>,
-    /// Jobs cancelled but not finished yet: cancelled again when the editor closes.
-    cancelled: Vec<(u64, Arc<AtomicBool>)>,
     next_id: u64,
     /// A request that could not be made, and why.
     failed: String,
@@ -320,10 +318,8 @@ impl Document {
         })
     }
 
-    /// The [`CleanAudioJob`] `id` finished with `result`. A job cancelled since is only
-    /// forgotten: what it says is about settings nobody wants.
+    /// Applies the running job's result. Cancelled jobs can finish after their replacements.
     pub fn finish_clean_audio(&mut self, id: u64, result: Result<CleanAudioResult, String>) {
-        self.clean_audio.cancelled.retain(|(cancelled, _)| *cancelled != id);
         let Some(running) = self.clean_audio.running.take_if(|running| running.id == id) else { return };
         match result {
             Ok(result) => {
@@ -347,15 +343,11 @@ impl Document {
     fn cancel_running_clean_audio(&mut self) {
         if let Some(running) = self.clean_audio.running.take() {
             running.cancel.store(true, Ordering::SeqCst);
-            self.clean_audio.cancelled.push((running.id, running.cancel));
         }
     }
 
     /// Stops every job making cleaned sound (when the editor closes).
     pub fn cancel_clean_audio(&mut self) {
         self.cancel_running_clean_audio();
-        for (_, cancel) in &self.clean_audio.cancelled {
-            cancel.store(true, Ordering::SeqCst);
-        }
     }
 }

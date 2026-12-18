@@ -2,6 +2,7 @@
 #include "ProjectJson.h"
 #include "omareel_qt/src/theme.cxxqt.h"
 #include "render/VideoDecoding.h"
+#include "plumbing/PlaybackDriver.h"
 
 #include <QDir>
 #include <QElapsedTimer>
@@ -1775,6 +1776,34 @@ private slots:
         editor.setProjectValue(QStringLiteral("audio.cleanup.denoise"), false);
         QCOMPARE(editor.cleanAudioStatus(), QStringLiteral("off"));
         QVERIFY(editor.screenAudioSourceForTests().isEmpty());
+    }
+
+    void cleanedSoundDoesNotRestartPastItsEnd()
+    {
+        const QString sound = m_temporary.filePath(QStringLiteral("short-cleaned.wav"));
+        QProcess tone;
+        tone.start(QStringLiteral("ffmpeg"), {QStringLiteral("-y"), QStringLiteral("-v"), QStringLiteral("error"),
+            QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
+            QStringLiteral("sine=frequency=500:sample_rate=48000:duration=0.7"), sound});
+        QVERIFY(tone.waitForFinished(15000) && tone.exitCode() == 0);
+
+        PlaybackDriver playback;
+        QVideoSink sink;
+        QObject holder;
+        holder.setProperty("videoSink", QVariant::fromValue(&sink));
+        playback.loadScreen(QDir(m_bundle).filePath(QStringLiteral("screen.mp4")));
+        QVERIFY(playback.attachVideoOutput(PlaybackDriver::Screen, &holder));
+        playback.setAudio(PlaybackDriver::Screen, 0, true);
+        playback.setAudioSource(PlaybackDriver::Screen, sound);
+        QTRY_COMPARE(playback.screenAudioSource(), sound);
+        playback.play(PlaybackDriver::Screen);
+        QTRY_VERIFY(playback.screenAudioPosition() > 100);
+        QTRY_VERIFY(playback.position(PlaybackDriver::Screen) > 1000);
+        QCOMPARE(playback.screenAudioState(), QMediaPlayer::StoppedState);
+
+        playback.seek(PlaybackDriver::Screen, 200, true);
+        QTRY_COMPARE(playback.screenAudioState(), QMediaPlayer::PlayingState);
+        QTRY_VERIFY(playback.screenAudioPosition() >= 200);
     }
 
     // With loudness normalisation the inserted video's sound is made with the program's gain
