@@ -51,6 +51,26 @@ fn spans(document: &Document) -> Vec<(f64, f64, f64)> {
 }
 
 #[test]
+fn the_skill_names_real_settings() {
+    let dir = TempDir::new("agent-skill-settings");
+    let summary = describe(&open(&bundle(&dir), &dir));
+    let settings = summary.value("settings").to_object();
+    let skill = super::skill::SKILL;
+    assert!(!skill.contains("exportSettings"));
+    assert!(skill.contains("settings.export"));
+    assert!(settings.value("export").is_object());
+    let (_, example) = skill.split_once("<<'OPS'\n").unwrap();
+    let (example, _) = example.split_once("\nOPS").unwrap();
+    for op in ops(example).iter().filter(|op| op.value("op").as_str() == Some("set")) {
+        let mut value = summary.value("settings").clone();
+        for part in op.value("path").as_str().unwrap().split('.') {
+            value = value.to_object().value(part).clone();
+        }
+        assert!(!value.is_undefined(), "{}", op.value("path").as_str().unwrap());
+    }
+}
+
+#[test]
 fn operations_edit_like_the_editor() {
     let dir = TempDir::new("agent-apply");
     let bundle = bundle(&dir);
