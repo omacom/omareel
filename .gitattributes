@@ -14,16 +14,36 @@ bin/reel-native.fingerprint binary linguist-generated
 # Generated or prose-only files: keep them out of language statistics and let
 # generated-file handling collapse them in review.
 .github/** linguist-vendored
+editor/Cargo.lock linguist-generated=true
+recorder/go.sum linguist-generated=true
 
 # Third-party notices are vendored verbatim for redistribution. Their bulk must
 # not make GitHub label the project HTML.
 licenses/** linguist-vendored
 
-# Tests are development-only: keep them out of language statistics. They remain
-# in the working tree and in CI.
-scripts/install.test.sh linguist-detectable=false
-qml/tests/** linguist-detectable=false
-
 # The editor's golden corpus is rendered output recorded as test data, not
 # source. Keep it out of language statistics and collapsed in review.
 editor/tests/golden/** linguist-vendored
+
+# Tests, tools, packaging, assets, and development helpers are not product
+# source. Keep them out of the language bar; they remain in the tree and CI.
+*_test.go linguist-detectable=false
+bin/** linguist-detectable=false
+editor/assets/** linguist-vendored
+editor/bin/** linguist-detectable=false
+editor/crates/**/tests/** linguist-detectable=false
+editor/crates/**/tests.rs linguist-detectable=false
+editor/docs/** linguist-detectable=false
+editor/pkg/** linguist-detectable=false
+editor/tests/** linguist-detectable=false
+editor/tools/** linguist-detectable=false
+install.sh linguist-detectable=false
+qml/tests/** linguist-detectable=false
+scripts/** linguist-detectable=false
+
+# Keep the language bar on the product languages: QML's helper modules count
+# as QML, and build config or low-level C shims stay out of the statistics.
+**/CMakeLists.txt linguist-detectable=false
+editor/cmake/** linguist-detectable=false
+editor/crates/reel_core/csrc/** linguist-detectable=false
+qml/*.js linguist-language=QML
