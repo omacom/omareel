@@ -1,0 +1,15 @@
+build/
+*.reel/
+*.omareel/
+*.omarecord/
+.cache/
+compile_commands.json
+pkg/pkg/
+pkg/src/
+pkg/*.pkg.tar.*
+/target/
+build-pkg/
+
+# Python caches
+__pycache__/
+*.pyc
