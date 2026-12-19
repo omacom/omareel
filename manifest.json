@@ -1,0 +1,436 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.omacom.reel",
+  "name": "Reel",
+  "version": "0.7.0",
+  "author": "Ryan Hughes and Taha Sadough",
+  "license": "MIT",
+  "description": "Screen recorder and editor for Omarchy: record a window, area, or monitor into a .reel bundle, then edit the cursor, zooms, framing, background, and export.",
+  "kinds": [
+    "bar-widget",
+    "service"
+  ],
+  "entryPoints": {
+    "barWidget": "qml/Panel.qml",
+    "service": "qml/Service.qml"
+  },
+  "barWidget": {
+    "displayName": "Reel",
+    "description": "Record a window, area, or monitor, then edit and export the take in Reel's editor.",
+    "category": "Capture",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "desktopAudio": "off",
+      "microphoneAudio": "off",
+      "desktopDevice": "",
+      "microphoneDevice": "",
+      "webcam": "off",
+      "countdown": 0,
+      "fps": 60,
+      "quality": "very_high",
+      "exportQuality": "",
+      "codec": "auto",
+      "resolution": "1920x1080",
+      "outputDir": "",
+      "filenamePrefix": "",
+      "webcamDevice": "",
+      "notifications": "off",
+      "manualZoom": "on",
+      "cursor": true,
+      "cursorSize": 1.5,
+      "cursorStyle": "light-arrow",
+      "cursorSmoothing": true,
+      "cursorSpringMass": 3.0,
+      "cursorSpringStiffness": 470.0,
+      "cursorSpringDamping": 70.0,
+      "cursorClickShrink": 0.8,
+      "cursorHideIdleMs": -1,
+      "cursorRingColor": "#7aa2f7",
+      "cursorClickSound": "none",
+      "cursorRotateOnXMovementRatio": 0.5,
+      "keystrokesEnabled": false,
+      "keystrokesPosition": "bottom-center",
+      "keystrokesSize": 1.0,
+      "keystrokesHoldMs": 900,
+      "replayBuffer": "off",
+      "replayLength": "30",
+      "replaySeconds": 30,
+      "replayStorage": "ram",
+      "replayFps": 0,
+      "openEditor": false
+    },
+    "schema": [
+      {
+        "key": "desktopAudio",
+        "type": "enum",
+        "label": "Desktop audio",
+        "options": [
+          "on",
+          "off"
+        ],
+        "defaultValue": "off"
+      },
+      {
+        "key": "microphoneAudio",
+        "type": "enum",
+        "label": "Microphone",
+        "options": [
+          "on",
+          "off"
+        ],
+        "defaultValue": "off"
+      },
+      {
+        "key": "desktopDevice",
+        "type": "string",
+        "label": "Desktop audio device",
+        "defaultValue": "",
+        "description": "Audio device ID for system audio. Empty uses the default output (e.g. select an Easy Effects monitor for processed audio)."
+      },
+      {
+        "key": "microphoneDevice",
+        "type": "string",
+        "label": "Microphone device",
+        "defaultValue": "",
+        "description": "Audio device ID for microphone capture. Empty uses the default input (e.g. select an Easy Effects Source for noise suppression)."
+      },
+      {
+        "key": "webcam",
+        "type": "enum",
+        "label": "Webcam overlay",
+        "options": [
+          "off",
+          "small",
+          "medium",
+          "large"
+        ],
+        "defaultValue": "off",
+        "description": "A pinned camera corner, recorded with the screen."
+      },
+      {
+        "key": "countdown",
+        "type": "enum",
+        "label": "Countdown",
+        "options": [
+          0,
+          3,
+          5,
+          10
+        ],
+        "defaultValue": 0,
+        "description": "Seconds shown before the recording starts."
+      },
+      {
+        "key": "fps",
+        "type": "enum",
+        "label": "Frame rate",
+        "options": [
+          30,
+          60,
+          120
+        ],
+        "defaultValue": 60
+      },
+      {
+        "key": "quality",
+        "type": "enum",
+        "label": "Quality",
+        "options": [
+          "very_low",
+          "low",
+          "medium",
+          "high",
+          "very_high",
+          "ultra"
+        ],
+        "defaultValue": "very_high"
+      },
+      {
+        "key": "codec",
+        "type": "enum",
+        "label": "Video codec",
+        "options": [
+          "auto",
+          "h264",
+          "hevc",
+          "av1"
+        ],
+        "defaultValue": "auto"
+      },
+      {
+        "key": "exportQuality",
+        "type": "string",
+        "label": "Export quality",
+        "defaultValue": "",
+        "description": "Export preset the editor starts from. Empty follows Capture quality."
+      },
+      {
+        "key": "resolution",
+        "type": "enum",
+        "label": "Resolution cap",
+        "options": [
+          "0x0",
+          "3840x2160",
+          "2560x1440",
+          "1920x1080",
+          "1280x720"
+        ],
+        "defaultValue": "1920x1080",
+        "description": "Caps the capture at the chosen size; 0x0 keeps the crop or monitor at native size."
+      },
+      {
+        "key": "outputDir",
+        "type": "string",
+        "label": "Recordings folder",
+        "defaultValue": "",
+        "description": "Empty uses the XDG Videos folder plus /reel."
+      },
+      {
+        "key": "filenamePrefix",
+        "type": "string",
+        "label": "Filename prefix",
+        "defaultValue": "",
+        "description": "Prepended to the date and time. Empty uses reel-<date>."
+      },
+      {
+        "key": "webcamDevice",
+        "type": "string",
+        "label": "Webcam device",
+        "defaultValue": "",
+        "description": "Empty picks the first camera, such as /dev/video0."
+      },
+      {
+        "key": "notifications",
+        "type": "enum",
+        "label": "Saved notification",
+        "options": [
+          "on",
+          "off"
+        ],
+        "defaultValue": "off",
+        "description": "Show a preview toast when a take is ready."
+      },
+      {
+        "key": "manualZoom",
+        "type": "enum",
+        "label": "Manual zoom",
+        "options": [
+          "on",
+          "off"
+        ],
+        "defaultValue": "on",
+        "description": "Zoom during a take with keyboard shortcuts (Ctrl+Alt + =/-), Ctrl+Scroll, or touchpad pinch. The live zoom is recorded into the take and the editor shows its intervals."
+      },
+      {
+        "key": "openEditor",
+        "type": "boolean",
+        "label": "Open editor after saving",
+        "defaultValue": false,
+        "description": "Open a finished take in the editor once it is saved."
+      },
+      {
+        "key": "cursor",
+        "type": "boolean",
+        "label": "Show cursor",
+        "defaultValue": true,
+        "description": "Draw the editor's synthetic pointer over the video. Shared with the editor."
+      },
+      {
+        "key": "cursorSize",
+        "type": "number",
+        "label": "Cursor size",
+        "min": 0.5,
+        "max": 3,
+        "step": 0.25,
+        "defaultValue": 1.5,
+        "description": "The editor's synthetic pointer size. Shared with the editor."
+      },
+      {
+        "key": "cursorStyle",
+        "type": "enum",
+        "label": "Cursor style",
+        "options": ["light-arrow", "dark-arrow", "dot", "hand"],
+        "defaultValue": "light-arrow",
+        "description": "The pointer the editor draws over the recording."
+      },
+      {
+        "key": "cursorSmoothing",
+        "type": "boolean",
+        "label": "Smooth cursor motion",
+        "defaultValue": true,
+        "description": "Spring-smooth the pointer in the editor. Turning this off keeps raw movement."
+      },
+      {
+        "key": "cursorSpringMass",
+        "type": "number",
+        "label": "Cursor spring mass",
+        "min": 0.2,
+        "max": 6,
+        "step": 0.05,
+        "defaultValue": 3,
+        "description": "Advanced: the editor's cursor spring."
+      },
+      {
+        "key": "cursorSpringStiffness",
+        "type": "number",
+        "label": "Cursor spring stiffness",
+        "min": 50,
+        "max": 1000,
+        "step": 5,
+        "defaultValue": 470,
+        "description": "Advanced: the editor's cursor spring."
+      },
+      {
+        "key": "cursorSpringDamping",
+        "type": "number",
+        "label": "Cursor spring damping",
+        "min": 5,
+        "max": 120,
+        "step": 1,
+        "defaultValue": 70,
+        "description": "Advanced: the editor's cursor spring."
+      },
+      {
+        "key": "cursorClickShrink",
+        "type": "number",
+        "label": "Cursor click shrink",
+        "min": 0,
+        "max": 2,
+        "step": 0.05,
+        "defaultValue": 0.8,
+        "description": "Advanced: how far the pointer shrinks on a click in the editor."
+      },
+      {
+        "key": "cursorHideIdleMs",
+        "type": "integer",
+        "label": "Hide idle cursor after",
+        "min": -1,
+        "max": 5000,
+        "step": 250,
+        "defaultValue": -1,
+        "description": "Milliseconds before the editor fades the pointer out; -1 never hides it."
+      },
+      {
+        "key": "cursorRingColor",
+        "type": "string",
+        "label": "Click ring colour",
+        "defaultValue": "#7aa2f7",
+        "description": "The editor's click ring colour."
+      },
+      {
+        "key": "cursorClickSound",
+        "type": "enum",
+        "label": "Click sound",
+        "options": ["none", "soft"],
+        "defaultValue": "none",
+        "description": "Mix a soft click into the editor's export."
+      },
+      {
+        "key": "cursorRotateOnXMovementRatio",
+        "type": "number",
+        "label": "Cursor rotation",
+        "min": 0,
+        "max": 2,
+        "step": 0.05,
+        "defaultValue": 0.5,
+        "description": "Advanced: horizontal movement rotates the editor's pointer."
+      },
+      {
+        "key": "keystrokesEnabled",
+        "type": "boolean",
+        "label": "Keystroke pills",
+        "defaultValue": false,
+        "description": "Show recorded shortcuts and special keys over the video in the editor. Typing is never recorded."
+      },
+      {
+        "key": "keystrokesPosition",
+        "type": "enum",
+        "label": "Keystroke position",
+        "options": ["bottom-center", "bottom-left", "bottom-right", "top-left", "top-center", "top-right"],
+        "defaultValue": "bottom-center",
+        "description": "Where the editor draws the keystroke pills."
+      },
+      {
+        "key": "keystrokesSize",
+        "type": "number",
+        "label": "Keystroke size",
+        "min": 0.5,
+        "max": 2,
+        "step": 0.05,
+        "defaultValue": 1,
+        "description": "The editor's keystroke pill scale."
+      },
+      {
+        "key": "keystrokesHoldMs",
+        "type": "integer",
+        "label": "Keystroke hold",
+        "min": 100,
+        "max": 3000,
+        "step": 50,
+        "defaultValue": 900,
+        "description": "How long each editor keystroke pill stays on screen, in milliseconds."
+      },
+      {
+        "key": "replayBuffer",
+        "type": "enum",
+        "label": "Replay buffer",
+        "options": [
+          "off",
+          "on"
+        ],
+        "defaultValue": "off",
+        "description": "Keep the last few seconds of the focused monitor ready to save. Needs gpu-screen-recorder."
+      },
+      {
+        "key": "replayLength",
+        "type": "enum",
+        "label": "Buffer length",
+        "options": [
+          "15",
+          "30",
+          "60",
+          "120",
+          "300",
+          "custom"
+        ],
+        "defaultValue": "30",
+        "description": "How many seconds the rolling buffer keeps. Custom uses the replaySeconds value."
+      },
+      {
+        "key": "replaySeconds",
+        "type": "integer",
+        "label": "Custom buffer length",
+        "min": 2,
+        "max": 3600,
+        "step": 1,
+        "defaultValue": 30,
+        "description": "Seconds kept when Buffer length is Custom, from 2 to 3600."
+      },
+      {
+        "key": "replayFps",
+        "type": "enum",
+        "label": "Buffer frame rate",
+        "options": [
+          0,
+          30,
+          60,
+          120
+        ],
+        "defaultValue": 0,
+        "description": "0 is Default and follows the recording frame rate; 30, 60, and 120 pin the rolling buffer. The buffer encodes continuously, so a pinned 30 fps halves the display GPU's encoder work while replay clips stay smooth. Takes keep their own frame rate."
+      },
+      {
+        "key": "replayStorage",
+        "type": "enum",
+        "label": "Buffer storage",
+        "options": [
+          "ram",
+          "disk"
+        ],
+        "defaultValue": "ram",
+        "description": "RAM is faster and spares the SSD; disk suits long buffers."
+      }
+    ]
+  }
+}

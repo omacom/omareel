@@ -1,3 +1,0 @@
-HDMI-A-1|3840x2160
-region
-portal
