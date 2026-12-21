@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/omacom/reel/internal/config"
@@ -392,19 +393,65 @@ func TestPolarisPresentFromSysfs(t *testing.T) {
 func TestUniqueBundleAvoidsAnExistingDirectory(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
-	first := uniqueBundle(dir, "Demo")
+	first, err := uniqueBundle(dir, "Demo")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if filepath.Dir(first) != dir || filepath.Ext(first) != ".reel" {
 		t.Fatalf("unexpected first name: %s", first)
 	}
-	if err := os.MkdirAll(first, 0o700); err != nil {
+	if info, err := os.Stat(first); err != nil || !info.IsDir() {
+		t.Fatalf("reserved bundle %s is not a directory: %v", first, err)
+	}
+	second, err := uniqueBundle(dir, "Demo")
+	if err != nil {
 		t.Fatal(err)
 	}
-	second := uniqueBundle(dir, "Demo")
 	if second == first {
 		t.Fatal("an existing bundle name was reused")
 	}
 	if !strings.Contains(filepath.Base(second), "-2.reel") {
 		t.Errorf("second name = %s, want a -2 suffix", second)
+	}
+}
+
+func TestUniqueBundleReservesConcurrentNames(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	const count = 16
+	results := make(chan string, count)
+	errs := make(chan error, count)
+	var wait sync.WaitGroup
+	for range count {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			name, err := uniqueBundle(dir, "Demo")
+			if err != nil {
+				errs <- err
+				return
+			}
+			results <- name
+		}()
+	}
+	wait.Wait()
+	close(results)
+	close(errs)
+	for err := range errs {
+		t.Fatalf("uniqueBundle: %v", err)
+	}
+	seen := map[string]bool{}
+	for name := range results {
+		if seen[name] {
+			t.Fatalf("uniqueBundle returned %s twice", name)
+		}
+		seen[name] = true
+		if info, err := os.Stat(name); err != nil || !info.IsDir() {
+			t.Fatalf("bundle %s was not reserved as a directory: %v", name, err)
+		}
+	}
+	if len(seen) != count {
+		t.Fatalf("reserved %d bundles, want %d", len(seen), count)
 	}
 }
 

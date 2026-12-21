@@ -19,6 +19,42 @@ func TestParsePluginNamesKeepsTheLegacyPluginDistinct(t *testing.T) {
 	}
 }
 
+func TestParseCapturePluginStatusCursorExclusion(t *testing.T) {
+	cases := []struct {
+		name           string
+		raw            string
+		ok             bool
+		unzoomed       bool
+		excludesCursor bool
+	}{
+		{"new 0.57 build", `{"unzoomed_capture":true,"cursor_exclusion":true}`, true, true, true},
+		{"new 0.56 build", `{"unzoomed_capture":false,"cursor_exclusion":false}`, true, false, false},
+		{"explicit overrides legacy", `{"unzoomed_capture":true,"cursor_exclusion":false}`, true, true, false},
+		{"explicit enables cursor exclusion", `{"unzoomed_capture":false,"cursor_exclusion":true}`, true, false, true},
+		{"legacy 0.57 reply", `{"unzoomed_capture":true}`, true, true, true},
+		{"legacy 0.56 reply", `{"unzoomed_capture":false}`, true, false, false},
+		{"missing field", `{}`, true, false, false},
+		{"invalid json", `not json`, false, false, false},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			status, ok := parseCapturePluginStatus(test.raw)
+			if ok != test.ok {
+				t.Fatalf("ok = %t, want %t", ok, test.ok)
+			}
+			if !ok {
+				return
+			}
+			if status.UnzoomedCapture != test.unzoomed {
+				t.Errorf("unzoomed = %t, want %t", status.UnzoomedCapture, test.unzoomed)
+			}
+			if got := status.excludesCursor(); got != test.excludesCursor {
+				t.Errorf("excludesCursor = %t, want %t", got, test.excludesCursor)
+			}
+		})
+	}
+}
+
 func TestParseCursorVisibleReadsTheVersionedPluginReply(t *testing.T) {
 	visible, ok := parseCursorVisible(`{"version":2,"visible":true}`)
 	if !ok || !visible {

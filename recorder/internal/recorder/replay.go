@@ -280,8 +280,8 @@ func (s *ReplayService) Save(ctx context.Context) (string, error) {
 		return "", err
 	}
 	// A saved replay is a take, so it is published as a .reel bundle too.
-	bundleDir := uniqueBundle(outputDir, settings.FilenamePrefix)
-	if err := os.MkdirAll(bundleDir, 0o700); err != nil {
+	bundleDir, err := uniqueBundle(outputDir, settings.FilenamePrefix)
+	if err != nil {
 		return "", fmt.Errorf("The replay bundle could not be created: %w", err)
 	}
 	output := bundleDir

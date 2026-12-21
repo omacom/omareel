@@ -278,15 +278,26 @@ func prepareOutputDir(dir string) error {
 	return nil
 }
 
-// uniqueBundle chooses a free `.reel` directory for a take.
-func uniqueBundle(dir, prefix string) string {
+// uniqueBundle atomically reserves a free `.reel` directory for a take. A
+// recording and a replay save can race on the same timestamped name, so it
+// creates the directory with os.Mkdir and retries on an existing name instead
+// of checking first and racing between MkdirAll callers.
+func uniqueBundle(dir, prefix string) (string, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
 	prefix = recSanitizePrefix(prefix)
 	base := prefix + platform.FileStamp()
 	candidate := filepath.Join(dir, base+bundle.Extension)
 	suffix := 2
 	for {
-		if _, err := os.Stat(candidate); os.IsNotExist(err) {
-			return candidate
+		err := os.Mkdir(candidate, 0o700)
+		if err == nil {
+			_ = os.Chmod(candidate, 0o700)
+			return candidate, nil
+		}
+		if !os.IsExist(err) {
+			return "", err
 		}
 		candidate = filepath.Join(dir, fmt.Sprintf("%s-%d%s", base, suffix, bundle.Extension))
 		suffix++

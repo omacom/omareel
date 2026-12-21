@@ -126,7 +126,8 @@ hyprctl reel-exclude add my-display-overlay-
 hyprctl reel-exclude remove my-display-overlay-
 ```
 
-The JSON status contains version, `built_hash`, `unzoomed_capture`, prefixes, and
+The JSON status contains version, `built_hash`, `unzoomed_capture`,
+`cursor_exclusion`, prefixes, and
 each monitor's `capturing` predicate and visible matching layer count. `cursor`
 returns `{"version":2,"visible":bool}`, where `visible` is false when there is
 no client cursor surface (such as a fullscreen game hiding the pointer) or the
@@ -140,7 +141,10 @@ ignores older replies, so a session that has not reloaded the new plugin still
 keeps the synthetic cursor visible instead of hiding it on key presses or idle
 timeouts.
 `unzoomed_capture` is true for the 0.57 build; the 0.56 build keeps the zoom
-baked into `screen.mp4` and reports false. `capturing` is an
+baked into `screen.mp4` and reports false. `cursor_exclusion` is true for the
+0.57 build, which keeps software cursors out of capture buffers; the 0.56 build
+reports false and the recorder hides the compositor pointer as a fallback.
+`capturing` is an
 instantaneous `needsACopyFB()` value; it can be false between individual capture
 requests. Add/remove arguments are literal prefixes, without glob syntax. Keep
 `reel-` enabled for application integration. Custom excluded layers should use

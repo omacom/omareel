@@ -26,12 +26,15 @@
 
 namespace {
 constexpr auto VERSION = "0.2.0";
-// 0.57 copies the unzoomed scene into the capture mirror. The 0.56 build keeps
-// the zoom baked into screen.mp4; the recorder marks those zooms read-only.
+// 0.57 copies the unzoomed scene into the capture mirror and hooks software
+// cursor rendering, keeping the pointer out of capture buffers. The 0.56 build
+// keeps the zoom baked into screen.mp4 and cannot exclude cursors.
 #if REEL_HYPRLAND_MINOR >= 57
 constexpr bool UNZOOMED_CAPTURE = true;
+constexpr bool CURSOR_EXCLUSION = true;
 #else
 constexpr bool UNZOOMED_CAPTURE = false;
+constexpr bool CURSOR_EXCLUSION = false;
 #endif
 HANDLE handle = nullptr;
 
@@ -389,7 +392,8 @@ std::string quote(const std::string& text) {
 
 std::string status() {
     std::string result = "{\"version\":" + quote(VERSION) + ",\"built_hash\":" + quote(GIT_COMMIT_HASH)
-        + ",\"unzoomed_capture\":" + (UNZOOMED_CAPTURE ? "true" : "false") + ",\"prefixes\":[";
+        + ",\"unzoomed_capture\":" + (UNZOOMED_CAPTURE ? "true" : "false")
+        + ",\"cursor_exclusion\":" + (CURSOR_EXCLUSION ? "true" : "false") + ",\"prefixes\":[";
     for (size_t i = 0; i < prefixes.size(); ++i) result += (i ? "," : "") + quote(prefixes[i]);
     result += "],\"monitors\":[";
     bool first = true;

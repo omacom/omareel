@@ -123,6 +123,7 @@ func (s *Service) runTake(ctx context.Context, settings *config.Settings, choice
 	// The plugin keeps the live pointer out of every captured buffer. Load it
 	// before any capture; a manual-zoom take cannot be cursor-free without it.
 	pluginErr := process.EnsureCapturePlugin(s.paths)
+	pluginExcludesCursor := pluginErr == nil && process.CapturePluginExcludesCursor()
 	if settings.ManualZoom && pluginErr != nil {
 		s.logf("zoom: %v", pluginErr)
 		s.notify("normal", "Manual zoom is off for this take: the Reel Hyprland capture plugin is not installed.")
@@ -159,13 +160,12 @@ func (s *Service) runTake(ctx context.Context, settings *config.Settings, choice
 			s.logf("webcam: live preview needs wf-recorder for a direct capture; recording the camera track without an on-screen preview")
 		}
 	}
-	bundleDir := uniqueBundle(settings.RecordingsDir(), settings.FilenamePrefix)
-	if err := os.MkdirAll(bundleDir, 0o700); err != nil {
+	bundleDir, err := uniqueBundle(settings.RecordingsDir(), settings.FilenamePrefix)
+	if err != nil {
 		message := fmt.Sprintf("cannot create the recording bundle: %v", err)
 		s.failStart(message)
 		return "", errors.New(message)
 	}
-	_ = os.Chmod(bundleDir, 0o700)
 	file := filepath.Join(bundleDir, "screen.mp4")
 	captureFile := platform.CapturePath(file)
 	// Always record into a hidden capture name. The save pass publishes the
@@ -339,10 +339,11 @@ func (s *Service) runTake(ctx context.Context, settings *config.Settings, choice
 		if backend == backendGPU {
 			if captureTarget == "portal" {
 				// The portal's screencast may include the pointer regardless of
-				// gpu-screen-recorder's cursor flag. With the capture plugin the
-				// pointer is already kept out of the buffer; hide it only when
-				// the plugin is unavailable.
-				if pluginErr != nil {
+				// gpu-screen-recorder's cursor flag. With a plugin that excludes
+				// cursors the pointer is already kept out of the buffer; hide it
+				// when the plugin is unavailable or is an older build without
+				// cursor exclusion.
+				if !pluginExcludesCursor {
 					process.HideHyprlandCursor(s.paths)
 				}
 			} else if !settings.Cursor {
@@ -355,10 +356,11 @@ func (s *Service) runTake(ctx context.Context, settings *config.Settings, choice
 			args = built
 			marker = firstFrame
 		} else if backend == backendWF {
-			// wf-recorder always asks for the compositor's pointer. With the
-			// capture plugin the pointer is already kept out of the buffer;
-			// hide it only when the plugin is unavailable.
-			if pluginErr != nil {
+			// wf-recorder always asks for the compositor's pointer. With a
+			// cursor-excluding capture plugin the pointer is already kept out
+			// of the buffer; hide it when the plugin is unavailable or cannot
+			// exclude cursors.
+			if !pluginExcludesCursor {
 				process.HideHyprlandCursor(s.paths)
 			}
 			var desktop, microphone *string

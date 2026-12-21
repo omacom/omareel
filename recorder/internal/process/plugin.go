@@ -143,21 +143,52 @@ func CapturePluginStatus() (installed, loaded bool) {
 	return installed, loaded
 }
 
+// capturePluginStatus is the loaded plugin's `reel-exclude status` reply.
+type capturePluginStatus struct {
+	UnzoomedCapture bool  `json:"unzoomed_capture"`
+	CursorExclusion *bool `json:"cursor_exclusion"`
+}
+
+func parseCapturePluginStatus(output string) (capturePluginStatus, bool) {
+	var status capturePluginStatus
+	if json.Unmarshal([]byte(output), &status) != nil {
+		return capturePluginStatus{}, false
+	}
+	return status, true
+}
+
+func (s capturePluginStatus) excludesCursor() bool {
+	if s.CursorExclusion != nil {
+		return *s.CursorExclusion
+	}
+	// Older 0.57 plugin builds reported only unzoomed_capture, which is set by
+	// the same Hyprland >= 0.57 build that installs the software-cursor hook.
+	return s.UnzoomedCapture
+}
+
+func readCapturePluginStatus() (capturePluginStatus, bool) {
+	output, err := platform.RunStdoutWithin(2*time.Second, "hyprctl", "reel-exclude", "status")
+	if err != nil {
+		return capturePluginStatus{}, false
+	}
+	return parseCapturePluginStatus(output)
+}
+
 // CapturePluginUnzoomed reports whether the loaded capture plugin copies the
 // scene at 1x while the display zooms. Older plugin builds bake the zoom into
 // screen.mp4, so their project intervals must stay read-only in the editor.
 func CapturePluginUnzoomed() bool {
-	output, err := platform.RunStdoutWithin(2*time.Second, "hyprctl", "reel-exclude", "status")
-	if err != nil {
-		return false
-	}
-	var status struct {
-		UnzoomedCapture bool `json:"unzoomed_capture"`
-	}
-	if json.Unmarshal([]byte(output), &status) != nil {
-		return false
-	}
-	return status.UnzoomedCapture
+	status, ok := readCapturePluginStatus()
+	return ok && status.UnzoomedCapture
+}
+
+// CapturePluginExcludesCursor reports whether the loaded capture plugin keeps
+// the compositor's software cursor out of capture buffers. The Hyprland 0.56
+// build only excludes layers, so callers still hide the compositor cursor as
+// the fallback on that build.
+func CapturePluginExcludesCursor() bool {
+	status, ok := readCapturePluginStatus()
+	return ok && status.excludesCursor()
 }
 
 // CapturePluginCursorVisible reports whether the source pointer is visible:
