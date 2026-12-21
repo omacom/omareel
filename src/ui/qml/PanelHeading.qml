@@ -1,3 +1,0 @@
-import Omareel.Ui
-
-OmSectionHeader { }
