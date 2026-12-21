@@ -91,6 +91,34 @@ func TestCursorVisibilityTrackerWritesOnlyChanges(t *testing.T) {
 	}
 }
 
+func TestRecorderHiddenCursorKeepsSyntheticPointerVisible(t *testing.T) {
+	writer, path := newTestTelemetryWriter(t)
+	marker := filepath.Join(t.TempDir(), "cursor-invisible")
+	if err := os.WriteFile(marker, []byte("0"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HYPRLAND_INSTANCE_SIGNATURE", "")
+
+	var tracker cursorVisibilityTracker
+	pollCursorVisibility(marker, &tracker, writer)
+	pollCursorVisibility(marker, &tracker, writer)
+	lines := readTelemetryLines(t, path)
+	if len(lines) != 1 {
+		t.Fatalf("got %d lines, want one visible timeline event: %#v", len(lines), lines)
+	}
+	if lines[0]["type"] != "cursor" || lines[0]["visible"] != true || lines[0]["version"] != float64(2) {
+		t.Errorf("visibility event = %#v, want visible cursor", lines[0])
+	}
+
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	pollCursorVisibility(marker, &tracker, writer)
+	if lines := readTelemetryLines(t, path); len(lines) != 1 {
+		t.Errorf("poll without the marker changed an unavailable timeline: %#v", lines)
+	}
+}
+
 func TestWheelReportBecomesNormalizedScrollLines(t *testing.T) {
 	writer, path := newTestTelemetryWriter(t)
 	space := testFlatSpace()

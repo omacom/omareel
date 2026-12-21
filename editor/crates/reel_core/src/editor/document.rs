@@ -856,9 +856,10 @@ impl Document {
         self.emit(Effect::SelectionChanged);
     }
 
-    /// `setPickingZoomTarget`: only while a zoom is selected.
+    /// `setPickingZoomTarget`: only while an editable zoom is selected.
     pub fn set_picking_zoom_target(&mut self, value: bool) {
-        let value = value && !self.selected_zoom_id.is_empty();
+        let value = value
+            && self.project.zooms.iter().any(|zoom| zoom.id == self.selected_zoom_id && !zoom.baked);
         if value != self.picking_zoom_target {
             self.picking_zoom_target = value;
             self.emit(Effect::PickingZoomTargetChanged);

@@ -76,6 +76,7 @@ Item {
             property bool gestureActive: false
             property real gestureX: 0
             property real gestureWidth: 0
+            readonly property bool baked: modelData.baked === true
             readonly property bool selected: editor.selectedZoomIds.indexOf(modelData.id) >= 0
             z: 1
             visible: outputStart >= 0 && outputEnd > outputStart
@@ -137,7 +138,7 @@ Item {
                 objectName: "zoomBody-" + modelData.id
                 anchors.fill: parent
                 anchors.leftMargin: 14; anchors.rightMargin: 14
-                cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                cursorShape: zoomBlock.baked ? Qt.ArrowCursor : pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
                 property real pressTrackX
                 property real pressBlockX
                 onPressed: mouse => {
@@ -145,6 +146,7 @@ Item {
                     root.focusTarget.forceActiveFocus()
                     if (editor.selectedZoomIds.indexOf(modelData.id) < 0)
                         editor.selectedZoomId = modelData.id
+                    if (zoomBlock.baked) return
                     pressTrackX = mapToItem(root, mouse.x, mouse.y).x
                     pressBlockX = zoomBlock.x
                     zoomBlock.gestureX = zoomBlock.x
@@ -152,7 +154,7 @@ Item {
                     zoomBlock.gestureActive = true
                     editor.beginCoalescedEdit("move-selection")
                 }
-                onPositionChanged: mouse => { if (pressed) {
+                onPositionChanged: mouse => { if (pressed && !zoomBlock.baked) {
                     editor.traceInput(objectName, "move", mouse.x, mouse.y)
                     const trackX = mapToItem(root, mouse.x, mouse.y).x
                     const nextX = Math.max(0, Math.min(editor.duration * root.pixelsPerSecond - zoomBlock.width,
@@ -162,6 +164,7 @@ Item {
                 onReleased: mouse => {
                     const facade = editor
                     facade.traceInput(objectName, "release", mouse.x, mouse.y)
+                    if (zoomBlock.baked) return
                     const nextStart = facade.outputToSource(
                         zoomBlock.gestureX / root.pixelsPerSecond)
                     zoomBlock.gestureActive = false
@@ -170,6 +173,7 @@ Item {
                 }
                 onCanceled: {
                     editor.traceInput(objectName, "cancel", 0, 0)
+                    if (zoomBlock.baked) return
                     zoomBlock.gestureActive = false
                     editor.endCoalescedEdit()
                 }
@@ -179,8 +183,9 @@ Item {
                 objectName: "zoomTrimHandle-" + modelData.id + "-left"
                 edge: "left"
                 accent: theme.zoomAccent
-                active: zoomBlock.selected || zoomHover.hovered
+                active: !zoomBlock.baked && (zoomBlock.selected || zoomHover.hovered)
                 dragging: mouseArea.pressed
+                mouseArea.enabled: !zoomBlock.baked
                 property real pressTrackX
                 property real pressBlockX
                 property real pressRight
@@ -219,8 +224,9 @@ Item {
                 x: parent.width - width
                 edge: "right"
                 accent: theme.zoomAccent
-                active: zoomBlock.selected || zoomHover.hovered
+                active: !zoomBlock.baked && (zoomBlock.selected || zoomHover.hovered)
                 dragging: mouseArea.pressed
+                mouseArea.enabled: !zoomBlock.baked
                 property real pressTrackX
                 property real pressWidth
                 mouseArea.onPressed: mouse => {

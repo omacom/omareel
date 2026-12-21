@@ -115,6 +115,25 @@ func (v *cursorVisibilityTracker) poll(writer *telemetryWriter, visible, ok bool
 	writer.write(cursorValue(writer.t(), visible))
 }
 
+// pollCursorVisibility records the source pointer's visibility, except when
+// the recorder itself hid the compositor cursor. The CursorInvisibleMarker is
+// only written for recorder-induced hiding; without this check the plugin
+// would report the pointer hidden and the editor would hide its synthetic
+// replacement pointer for the whole take.
+func pollCursorVisibility(
+	hiddenMarker string,
+	visibility *cursorVisibilityTracker,
+	writer *telemetryWriter,
+) {
+	if hiddenMarker != "" && platform.PathExists(hiddenMarker) {
+		visibility.poll(writer, true, true)
+		return
+	}
+	if visible, ok := process.CapturePluginCursorVisible(); ok {
+		visibility.poll(writer, visible, true)
+	}
+}
+
 // pointerSampler bounds how often pointer movement asks Hyprland for the
 // cursor position. High-polling mice can report every millisecond; querying
 // the compositor once per report would keep its main thread busy and let the
@@ -220,7 +239,14 @@ func (p *pendingInput) flushScroll(
 }
 
 // runListener reads pointer events until stopped.
-func runListener(devices []*inputDevice, space CaptureSpace, zoomFile string, writer *telemetryWriter, stop <-chan struct{}) {
+func runListener(
+	devices []*inputDevice,
+	space CaptureSpace,
+	zoomFile string,
+	cursorHiddenMarker string,
+	writer *telemetryWriter,
+	stop <-chan struct{},
+) {
 	defer func() {
 		for _, device := range devices {
 			_ = device.file.Close()
@@ -246,9 +272,7 @@ func runListener(devices []*inputDevice, space CaptureSpace, zoomFile string, wr
 		writer.write(syncValue(writer.t(), x, y, "hyprctl", zoomNow()))
 	}
 	var visibility cursorVisibilityTracker
-	if visible, ok := process.CapturePluginCursorVisible(); ok {
-		visibility.poll(writer, visible, true)
-	}
+	pollCursorVisibility(cursorHiddenMarker, &visibility, writer)
 
 	nextSync := time.Now()
 	input := pendingInput{}
@@ -320,9 +344,7 @@ func runListener(devices []*inputDevice, space CaptureSpace, zoomFile string, wr
 				x, y = space.toCapture(x, y)
 				writer.write(syncValue(writer.t(), x, y, "hyprctl", zoomNow()))
 			}
-			if visible, ok := process.CapturePluginCursorVisible(); ok {
-				visibility.poll(writer, visible, true)
-			}
+			pollCursorVisibility(cursorHiddenMarker, &visibility, writer)
 			nextSync = time.Now().Add(syncInterval)
 		}
 	}

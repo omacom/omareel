@@ -12,6 +12,7 @@ import (
 
 	"github.com/omacom/reel/internal/capture"
 	"github.com/omacom/reel/internal/platform"
+	"github.com/omacom/reel/internal/process"
 	"golang.org/x/sys/unix"
 )
 
@@ -283,10 +284,11 @@ func (w *telemetryWriter) write(value map[string]any) {
 // PreparedTelemetry holds everything needed to start the listener, resolved
 // before the encoder launches.
 type PreparedTelemetry struct {
-	file     *os.File
-	devices  []*inputDevice
-	err      SourceError
-	zoomFile string
+	file               *os.File
+	devices            []*inputDevice
+	err                SourceError
+	zoomFile           string
+	cursorHiddenMarker string
 }
 
 // NewPreparedTelemetry opens the runtime file and the pointer devices. It
@@ -302,8 +304,9 @@ func NewPreparedTelemetry(paths platform.Paths, space *CaptureSpace) *PreparedTe
 	devices, deviceErr := discoverInputDevices("/dev/input/by-id", "/dev/input")
 	if file == nil && deviceErr == "" {
 		return &PreparedTelemetry{
-			err:      SourceErrorOpenFailed,
-			zoomFile: paths.ZoomFactor,
+			err:                SourceErrorOpenFailed,
+			zoomFile:           paths.ZoomFactor,
+			cursorHiddenMarker: process.CursorInvisibleMarker(paths),
 		}
 	}
 	if len(devices) == 0 {
@@ -323,10 +326,11 @@ func NewPreparedTelemetry(paths platform.Paths, space *CaptureSpace) *PreparedTe
 		platform.Log(paths, "telemetry: watching "+strings.Join(names, ", "))
 	}
 	return &PreparedTelemetry{
-		file:     file,
-		devices:  devices,
-		err:      deviceErr,
-		zoomFile: paths.ZoomFactor,
+		file:               file,
+		devices:            devices,
+		err:                deviceErr,
+		zoomFile:           paths.ZoomFactor,
+		cursorHiddenMarker: process.CursorInvisibleMarker(paths),
 	}
 }
 
@@ -373,6 +377,7 @@ func (p *PreparedTelemetry) Start(space CaptureSpace, fps int64, t0 time.Time, t
 	devices := p.devices
 	p.devices = nil
 	zoomFile := p.zoomFile
+	cursorHiddenMarker := p.cursorHiddenMarker
 	listener := &Listener{
 		stopCh: make(chan struct{}),
 		doneCh: make(chan struct{}),
@@ -380,7 +385,7 @@ func (p *PreparedTelemetry) Start(space CaptureSpace, fps int64, t0 time.Time, t
 	}
 	go func() {
 		defer close(listener.doneCh)
-		runListener(devices, space, zoomFile, writer, listener.stopCh)
+		runListener(devices, space, zoomFile, cursorHiddenMarker, writer, listener.stopCh)
 	}()
 	return listener
 }

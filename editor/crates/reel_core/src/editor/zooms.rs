@@ -30,6 +30,14 @@ impl ZoomTarget {
 }
 
 impl Document {
+    /// The zoom's index when it is editable. A baked segment is already part
+    /// of screen.mp4, so the editor shows it read-only and rejects its edits.
+    fn editable_zoom_index(&self, id: &str) -> Option<usize> {
+        let index = usize::try_from(self.zoom_index(id)).ok()?;
+        let zoom = self.project.zooms.get(index)?;
+        (!zoom.baked).then_some(index)
+    }
+
     /// `addZoomAt(outputTime, length)` (QML's default length is 2): zooms never overlap. A new
     /// one starts where asked inside the open stretch around that point, ends early at the next
     /// zoom, and backs up when less than a second remains; it is selected. Inserted clips have
@@ -82,11 +90,9 @@ impl Document {
     /// `moveZoom(id, sourceStart)`: slides a zoom between its neighbours, keeping its length.
     /// Always an edit, even when it does not move.
     pub fn move_zoom(&mut self, id: &str, source_start: f64) -> bool {
-        let index = self.zoom_index(id);
-        if index < 0 {
+        let Some(i) = self.editable_zoom_index(id) else {
             return false;
-        }
-        let i = index as usize;
+        };
         let zooms = &self.project.zooms;
         let length = zooms[i].end - zooms[i].start;
         let lower = if i > 0 { zooms[i - 1].end } else { 0.0 };
@@ -108,11 +114,9 @@ impl Document {
     /// `resizeZoom(id, sourceStart, sourceEnd)`: both ends between the neighbours; under a
     /// second is refused.
     pub fn resize_zoom(&mut self, id: &str, source_start: f64, source_end: f64) -> bool {
-        let index = self.zoom_index(id);
-        if index < 0 {
+        let Some(i) = self.editable_zoom_index(id) else {
             return false;
-        }
-        let i = index as usize;
+        };
         let zooms = &self.project.zooms;
         let lower = if i > 0 { zooms[i - 1].end } else { 0.0 };
         let upper = if i + 1 < zooms.len() { zooms[i + 1].start } else { self.recording.source_duration };
@@ -140,12 +144,11 @@ impl Document {
 
     /// `setZoomLevel(id, level, coalesce)`: 1 to 4.
     pub fn set_zoom_level(&mut self, id: &str, level: f64, coalesce: bool) -> bool {
-        let index = self.zoom_index(id);
-        if index < 0 {
+        let Some(index) = self.editable_zoom_index(id) else {
             return false;
-        }
+        };
         self.snapshot(&if coalesce { format!("level-{id}") } else { String::new() });
-        let zoom = &mut self.project.zooms[index as usize];
+        let zoom = &mut self.project.zooms[index];
         zoom.level = cpp::clamp(level, 1.0, 4.0);
         // An explicit level replaces the recorder's live trajectory.
         zoom.keyframes.clear();
@@ -155,12 +158,11 @@ impl Document {
 
     /// `setZoomTarget(id, target)`: automatic, or a point clamped into the frame.
     pub fn set_zoom_target(&mut self, id: &str, target: ZoomTarget) -> bool {
-        let index = self.zoom_index(id);
-        if index < 0 {
+        let Some(index) = self.editable_zoom_index(id) else {
             return false;
-        }
+        };
         self.snapshot("");
-        let zoom = &mut self.project.zooms[index as usize];
+        let zoom = &mut self.project.zooms[index];
         match target {
             ZoomTarget::Auto => zoom.automatic_target = true,
             ZoomTarget::Point(x, y) => {
@@ -176,7 +178,7 @@ impl Document {
 
     /// `setZoomTargetFromPreview(x, y)`: the selected zoom's target, then picking ends.
     pub fn set_zoom_target_from_preview(&mut self, x: f64, y: f64) -> bool {
-        if self.selected_zoom_id.is_empty() {
+        if self.selected_zoom_id.is_empty() || self.editable_zoom_index(&self.selected_zoom_id).is_none() {
             return false;
         }
         let id = self.selected_zoom_id.clone();
@@ -187,11 +189,9 @@ impl Document {
 
     /// `removeZoom(id)`: the zoom now in its place (or the last) becomes the selection.
     pub fn remove_zoom(&mut self, id: &str) -> bool {
-        let index = self.zoom_index(id);
-        if index < 0 {
+        let Some(i) = self.editable_zoom_index(id) else {
             return false;
-        }
-        let i = index as usize;
+        };
         self.snapshot("");
         self.project.zooms.remove(i);
         self.selected_zoom_ids.retain(|selected| selected != id);
@@ -257,26 +257,33 @@ impl Document {
     /// it was not in it) so the anchor starts at `source_start`, as far as the recording and the
     /// unselected zooms allow. No movement is success without an undo step.
     pub fn move_selected_zooms(&mut self, anchor_id: &str, source_start: f64) -> bool {
-        let anchor = self.zoom_index(anchor_id);
-        if anchor < 0 {
+        let Some(anchor) = self.editable_zoom_index(anchor_id) else {
             return false;
-        }
+        };
         if !self.selected_zoom_ids.iter().any(|id| id == anchor_id) {
             self.set_selected_zoom_id(anchor_id);
         }
-        let selected: HashSet<&str> = self.selected_zoom_ids.iter().map(String::as_str).collect();
+        // Baked zooms are read-only: they stay put and act as fixed obstacles
+        // even when a mixed selection includes them.
+        let selected: HashSet<String> = self
+            .project
+            .zooms
+            .iter()
+            .filter(|zoom| !zoom.baked && self.selected_zoom_ids.iter().any(|id| id == &zoom.id))
+            .map(|zoom| zoom.id.clone())
+            .collect();
         let duration = self.recording.source_duration;
-        let requested = source_start - self.project.zooms[anchor as usize].start;
+        let requested = source_start - self.project.zooms[anchor].start;
         let mut minimum = -duration;
         let mut maximum = duration;
         for zoom in &self.project.zooms {
-            if !selected.contains(zoom.id.as_str()) {
+            if !selected.contains(&zoom.id) {
                 continue;
             }
             minimum = cpp::max(minimum, -zoom.start);
             maximum = cpp::min(maximum, duration - zoom.end);
             for other in &self.project.zooms {
-                if selected.contains(other.id.as_str()) {
+                if selected.contains(&other.id) {
                     continue;
                 }
                 if other.end <= zoom.start {
@@ -290,11 +297,10 @@ impl Document {
         if q_fuzzy_is_null(delta) {
             return true;
         }
-        let moving: HashSet<String> = selected.iter().map(|id| (*id).to_owned()).collect();
         let key = self.history.key_or("move-selection");
         self.snapshot(&key);
         for zoom in &mut self.project.zooms {
-            if moving.contains(&zoom.id) {
+            if selected.contains(&zoom.id) {
                 zoom.start += delta;
                 zoom.end += delta;
                 for frame in &mut zoom.keyframes {
@@ -306,16 +312,23 @@ impl Document {
         true
     }
 
-    /// `removeSelectedZooms()`: how many went. Any selection is an edit, even if none of its
-    /// ids match a zoom any more.
+    /// `removeSelectedZooms()`: how many went. Baked segments are read-only and
+    /// stay; a selection made only of baked segments is not an edit.
     pub fn remove_selected_zooms(&mut self) -> i32 {
         if self.selected_zoom_ids.is_empty() {
             return 0;
         }
         let selected: HashSet<String> = self.selected_zoom_ids.iter().cloned().collect();
+        let has_baked =
+            self.project.zooms.iter().any(|zoom| zoom.baked && selected.contains(&zoom.id));
+        let has_editable =
+            self.project.zooms.iter().any(|zoom| !zoom.baked && selected.contains(&zoom.id));
+        if has_baked && !has_editable {
+            return 0;
+        }
         let before = self.project.zooms.len();
         self.snapshot("");
-        self.project.zooms.retain(|zoom| !selected.contains(&zoom.id));
+        self.project.zooms.retain(|zoom| zoom.baked || !selected.contains(&zoom.id));
         self.selected_zoom_id.clear();
         self.selected_zoom_ids.clear();
         self.changed(true);

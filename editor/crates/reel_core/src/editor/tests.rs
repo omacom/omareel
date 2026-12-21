@@ -235,6 +235,39 @@ fn zoom_constraints() {
 }
 
 #[test]
+fn baked_zooms_are_read_only() {
+    let world = World::new("editor-baked-zoom");
+    let mut qt = world.open(&world.bundle("editor.reel"));
+    qt.remove_all_zooms();
+    let baked = qt.run(|d| d.add_zoom_at(0.0, 1.0));
+    let normal = qt.run(|d| d.add_zoom_at(1.0, 1.0));
+    assert!(!baked.is_empty() && !normal.is_empty());
+    qt.document.project.zooms.iter_mut().find(|zoom| zoom.id == baked).unwrap().baked = true;
+    let original = qt.document.project.zooms.iter().find(|zoom| zoom.id == baked).unwrap().clone();
+    qt.run(|d| d.set_selected_zoom_id(&baked));
+    let steps = qt.undo_steps();
+
+    assert!(!qt.run(|d| d.move_zoom(&baked, 0.5)));
+    assert!(!qt.run(|d| d.resize_zoom(&baked, 0.0, 1.0)));
+    assert!(!qt.run(|d| d.set_zoom_level(&baked, 3.0, false)));
+    assert!(!qt.run(|d| d.set_zoom_target(&baked, ZoomTarget::Auto)));
+    assert!(!qt.run(|d| d.set_zoom_target_from_preview(0.2, 0.2)));
+    assert!(!qt.run(|d| d.remove_zoom(&baked)));
+    assert!(!qt.run(|d| d.move_selected_zooms(&baked, 0.5)));
+    qt.run(|d| d.set_picking_zoom_target(true));
+    assert!(!qt.document.picking_zoom_target());
+    assert_eq!(qt.run(Document::remove_selected_zooms), 0);
+    assert_eq!(qt.undo_steps(), steps);
+    assert_eq!(qt.document.project.zooms.iter().find(|zoom| zoom.id == baked).unwrap(), &original);
+
+    // A mixed selection removes only the editable zoom.
+    qt.run(|d| d.set_selected_zoom_ids(&[baked.clone(), normal.clone()]));
+    assert_eq!(qt.run(Document::remove_selected_zooms), 1);
+    assert!(qt.document.project.zooms.iter().any(|zoom| zoom.id == baked));
+    assert!(!qt.document.project.zooms.iter().any(|zoom| zoom.id == normal));
+}
+
+#[test]
 fn gradient_preset_uses_requested_index() {
     let world = World::new("editor-gradients");
     let mut qt = world.open(&world.bundle("editor.reel"));

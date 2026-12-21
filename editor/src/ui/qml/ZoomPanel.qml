@@ -11,6 +11,7 @@ ColumnLayout {
         for (let i=0;i<editor.zooms.length;i++) if (editor.zooms[i].id === editor.selectedZoomId) return editor.zooms[i]
         return null
     }
+    readonly property bool readOnly: !!(root.selected && root.selected.baked === true)
     readonly property var zoomStyle: editor.project.zoomStyle
     readonly property var motionPresets: [[2.6,170,44], [2.25,200,40], [1.4,300,34]]
     readonly property var motionCaptions: [
@@ -37,6 +38,14 @@ ColumnLayout {
         visible: root.selected !== null
         Layout.fillWidth: true
         spacing: theme.space.panelGap
+        Label {
+            visible: root.readOnly
+            Layout.fillWidth: true
+            text: "This zoom is baked into the recording and is read-only."
+            color: theme.textMuted
+            font.pixelSize: theme.type.small
+            wrapMode: Text.WordWrap
+        }
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 4
@@ -49,6 +58,7 @@ ColumnLayout {
                 id: levelSlider
                 Layout.fillWidth: true
                 Layout.leftMargin: -7; Layout.rightMargin: -7
+                enabled: !root.readOnly
                 from: 1; to: 4; stepSize: 0.05; value: root.selected ? root.selected.level : 2
                 onPressedChanged: pressed ? editor.beginCoalescedEdit("zoom-level") : editor.endCoalescedEdit()
                 onMoved: editor.setZoomLevel(editor.selectedZoomId, value, true)
@@ -58,6 +68,8 @@ ColumnLayout {
             label: "Focus"
             OmButtonGroup {
                 Layout.preferredWidth: 150
+                enabled: !root.readOnly
+                opacity: root.readOnly ? .55 : 1
                 options: [{label: "Auto", value: "auto"}, {label: "Manual", value: "manual"}]
                 value: editor.pickingZoomTarget || (root.selected && typeof root.selected.target === "object") ? "manual" : "auto"
                 onChanged: value => value === "auto" ? editor.setZoomTarget(editor.selectedZoomId, "auto")
@@ -69,6 +81,7 @@ ColumnLayout {
             spacing: 8
             EditorButton {
                 Layout.fillWidth: true
+                enabled: !root.readOnly
                 text: editor.pickingZoomTarget ? "Click the preview…" : "Pick point"
                 icon.source: "qrc:/reel/assets/icons/lucide/mouse-pointer-2.svg"
                 selected: editor.pickingZoomTarget
@@ -76,6 +89,7 @@ ColumnLayout {
             }
             EditorButton {
                 Layout.fillWidth: true
+                enabled: !root.readOnly
                 text: editor.selectedZoomIds.length > 1 ? "Remove " + editor.selectedZoomIds.length : "Remove"
                 icon.source: "qrc:/reel/assets/icons/lucide/trash-2.svg"
                 destructive: true

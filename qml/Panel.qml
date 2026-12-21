@@ -1265,6 +1265,7 @@ Panel {
       "--output-dir", root.valueString("outputDir", ""),
       "--filename-prefix", root.valueString("filenamePrefix", ""),
       "--manual-zoom", root.currentValue("manualZoom"),
+      "--open-editor", root.currentValue("openEditor"),
       "--cursor", root.currentValue("cursor")
     ]
     // An explicit target skips the picker. `focused` is resolved by the engine
