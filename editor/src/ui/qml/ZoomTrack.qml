@@ -137,7 +137,11 @@ Item {
             MouseArea {
                 objectName: "zoomBody-" + modelData.id
                 anchors.fill: parent
-                anchors.leftMargin: 14; anchors.rightMargin: 14
+                // Baked blocks have no trim handles, so let the body cover the
+                // whole block and stay selectable even when the timeline makes
+                // it very short.
+                anchors.leftMargin: zoomBlock.baked ? 0 : 14
+                anchors.rightMargin: zoomBlock.baked ? 0 : 14
                 cursorShape: zoomBlock.baked ? Qt.ArrowCursor : pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
                 property real pressTrackX
                 property real pressBlockX

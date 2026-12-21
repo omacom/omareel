@@ -420,15 +420,18 @@ std::string cursorStatus() {
     // they are desktop conveniences and the editor's Hide when idle setting
     // owns hiding the synthetic cursor. Reel records this timeline so the
     // editor hides its synthetic cursor in games and other clients that hide
-    // the pointer.
+    // the pointer. `surface` stays separate from `visible` so the recorder can
+    // tell its own cursor:invisible fallback from a client hiding the pointer.
     const auto renderer = g_pHyprRenderer.get();
     bool visible = false;
+    bool hasSurface = false;
     if (renderer) {
         const bool conditionHidden = renderer->*cursorHiddenByConditionMember(CursorHiddenByConditionMember{});
-        const bool hasSurface = renderer->*cursorHasSurfaceMember(CursorHasSurfaceMember{});
+        hasSurface = renderer->*cursorHasSurfaceMember(CursorHasSurfaceMember{});
         visible = hasSurface && (renderer->shouldRenderCursor() || conditionHidden);
     }
-    return std::string{"{\"version\":2,\"visible\":"} + (visible ? "true" : "false") + "}";
+    return std::string{"{\"version\":2,\"visible\":"} + (visible ? "true" : "false")
+        + ",\"surface\":" + (hasSurface ? "true" : "false") + "}";
 }
 }
 

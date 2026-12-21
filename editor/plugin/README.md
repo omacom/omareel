@@ -129,9 +129,11 @@ hyprctl reel-exclude remove my-display-overlay-
 The JSON status contains version, `built_hash`, `unzoomed_capture`,
 `cursor_exclusion`, prefixes, and
 each monitor's `capturing` predicate and visible matching layer count. `cursor`
-returns `{"version":2,"visible":bool}`, where `visible` is false when there is
+returns `{"version":2,"visible":bool,"surface":bool}`, where `visible` is false when there is
 no client cursor surface (such as a fullscreen game hiding the pointer) or the
-pointer is hidden by `cursor:invisible` or input capture. Hyprland's own hide
+pointer is hidden by `cursor:invisible` or input capture. `surface` reports
+whether the client supplies a cursor surface independently of the recorder's
+`cursor:invisible` fallback. Hyprland's own hide
 conditions (`cursor:hide_on_key_press`, `cursor:inactive_timeout`,
 `cursor:hide_on_touch`, `cursor:hide_on_tablet`) are ignored: the recorder
 records the visibility timeline so the editor hides its synthetic cursor in

@@ -115,23 +115,37 @@ func (v *cursorVisibilityTracker) poll(writer *telemetryWriter, visible, ok bool
 	writer.write(cursorValue(writer.t(), visible))
 }
 
-// pollCursorVisibility records the source pointer's visibility, except when
-// the recorder itself hid the compositor cursor. The CursorInvisibleMarker is
-// only written for recorder-induced hiding; without this check the plugin
-// would report the pointer hidden and the editor would hide its synthetic
-// replacement pointer for the whole take.
+// pollCursorVisibility records the source pointer's visibility. While the
+// recorder's CursorInvisibleMarker hides the compositor cursor, the plugin's
+// visible flag is false because of that hiding; use the client cursor-surface
+// presence instead so a game that hides its pointer stays hidden while a
+// normal take keeps its synthetic pointer visible.
 func pollCursorVisibility(
 	hiddenMarker string,
 	visibility *cursorVisibilityTracker,
 	writer *telemetryWriter,
 ) {
-	if hiddenMarker != "" && platform.PathExists(hiddenMarker) {
-		visibility.poll(writer, true, true)
+	hiddenByRecorder := hiddenMarker != "" && platform.PathExists(hiddenMarker)
+	status, ok := process.CapturePluginCursorVisibility()
+	if !ok {
+		if hiddenByRecorder {
+			visibility.poll(writer, true, true)
+		}
 		return
 	}
-	if visible, ok := process.CapturePluginCursorVisible(); ok {
-		visibility.poll(writer, visible, true)
+	visibility.poll(writer, cursorVisibleWithRecorderHide(status, hiddenByRecorder), true)
+}
+
+func cursorVisibleWithRecorderHide(status process.CursorVisibility, hiddenByRecorder bool) bool {
+	if !hiddenByRecorder {
+		return status.Visible
 	}
+	if status.SurfaceKnown {
+		return status.Surface
+	}
+	// Older plugin builds do not report surface presence; keep the synthetic
+	// pointer visible rather than hiding it for the whole take.
+	return true
 }
 
 // pointerSampler bounds how often pointer movement asks Hyprland for the

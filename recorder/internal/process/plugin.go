@@ -191,6 +191,26 @@ func CapturePluginExcludesCursor() bool {
 	return ok && status.excludesCursor()
 }
 
+// CursorVisibility is the plugin's `reel-exclude cursor` reply.
+type CursorVisibility struct {
+	Visible      bool
+	Surface      bool
+	SurfaceKnown bool
+}
+
+// CapturePluginCursorVisibility reports the source pointer's visibility and,
+// when the plugin reports it, whether the client supplies a cursor surface.
+func CapturePluginCursorVisibility() (CursorVisibility, bool) {
+	if os.Getenv("HYPRLAND_INSTANCE_SIGNATURE") == "" {
+		return CursorVisibility{}, false
+	}
+	output, err := platform.RunStdoutWithin(300*time.Millisecond, "hyprctl", "reel-exclude", "cursor")
+	if err != nil {
+		return CursorVisibility{}, false
+	}
+	return parseCursorVisibility(output)
+}
+
 // CapturePluginCursorVisible reports whether the source pointer is visible:
 // there is a client cursor surface and it is not hidden by cursor:invisible or
 // input capture. Hyprland's own hide conditions (hide_on_key_press,
@@ -200,25 +220,30 @@ func CapturePluginExcludesCursor() bool {
 // so callers keep the pointer visible instead of recording a timeline that
 // hid it on every key press or idle timeout.
 func CapturePluginCursorVisible() (visible, ok bool) {
-	if os.Getenv("HYPRLAND_INSTANCE_SIGNATURE") == "" {
-		return false, false
-	}
-	output, err := platform.RunStdoutWithin(300*time.Millisecond, "hyprctl", "reel-exclude", "cursor")
-	if err != nil {
-		return false, false
-	}
-	return parseCursorVisible(output)
+	status, ok := CapturePluginCursorVisibility()
+	return status.Visible, ok
 }
 
 func parseCursorVisible(output string) (visible, ok bool) {
+	status, ok := parseCursorVisibility(output)
+	return status.Visible, ok
+}
+
+func parseCursorVisibility(output string) (CursorVisibility, bool) {
 	var status struct {
 		Version int   `json:"version"`
 		Visible *bool `json:"visible"`
+		Surface *bool `json:"surface"`
 	}
 	if json.Unmarshal([]byte(output), &status) != nil || status.Version < 2 || status.Visible == nil {
-		return false, false
+		return CursorVisibility{}, false
 	}
-	return *status.Visible, true
+	result := CursorVisibility{Visible: *status.Visible}
+	if status.Surface != nil {
+		result.Surface = *status.Surface
+		result.SurfaceKnown = true
+	}
+	return result, true
 }
 
 func capturePluginCandidates() []string {

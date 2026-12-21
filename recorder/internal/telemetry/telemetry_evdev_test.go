@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/omacom/reel/internal/process"
 )
 
 func testFlatSpace() CaptureSpace {
@@ -116,6 +118,28 @@ func TestRecorderHiddenCursorKeepsSyntheticPointerVisible(t *testing.T) {
 	pollCursorVisibility(marker, &tracker, writer)
 	if lines := readTelemetryLines(t, path); len(lines) != 1 {
 		t.Errorf("poll without the marker changed an unavailable timeline: %#v", lines)
+	}
+}
+
+func TestRecorderHideKeepsClientCursorPresenceSeparate(t *testing.T) {
+	cases := []struct {
+		name    string
+		status  process.CursorVisibility
+		hidden  bool
+		visible bool
+	}{
+		{"normal visible", process.CursorVisibility{Visible: true}, false, true},
+		{"normal game hidden", process.CursorVisibility{Visible: false, Surface: false, SurfaceKnown: true}, false, false},
+		{"recorder hidden, client surface", process.CursorVisibility{Visible: false, Surface: true, SurfaceKnown: true}, true, true},
+		{"recorder hidden, game surface", process.CursorVisibility{Visible: false, Surface: false, SurfaceKnown: true}, true, false},
+		{"recorder hidden, older plugin reply", process.CursorVisibility{Visible: false}, true, true},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			if got := cursorVisibleWithRecorderHide(test.status, test.hidden); got != test.visible {
+				t.Errorf("cursorVisibleWithRecorderHide(%+v, %t) = %t, want %t", test.status, test.hidden, got, test.visible)
+			}
+		})
 	}
 }
 

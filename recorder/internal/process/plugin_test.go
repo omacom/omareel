@@ -55,6 +55,40 @@ func TestParseCapturePluginStatusCursorExclusion(t *testing.T) {
 	}
 }
 
+func TestParseCursorVisibilityKeepsSurfaceSeparate(t *testing.T) {
+	cases := []struct {
+		name    string
+		raw     string
+		ok      bool
+		visible bool
+		surface bool
+		known   bool
+	}{
+		{"new reply visible surface", `{"version":2,"visible":true,"surface":true}`, true, true, true, true},
+		{"recorder hidden surface", `{"version":2,"visible":false,"surface":true}`, true, false, true, true},
+		{"game hidden pointer", `{"version":2,"visible":false,"surface":false}`, true, false, false, true},
+		{"older reply without surface", `{"version":2,"visible":false}`, true, false, false, false},
+		{"older reply visible", `{"version":2,"visible":true}`, true, true, false, false},
+		{"old version", `{"version":1,"visible":true,"surface":true}`, false, false, false, false},
+		{"missing visible", `{"version":2,"surface":true}`, false, false, false, false},
+		{"invalid json", `not json`, false, false, false, false},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			got, ok := parseCursorVisibility(test.raw)
+			if ok != test.ok {
+				t.Fatalf("ok = %t, want %t", ok, test.ok)
+			}
+			if !ok {
+				return
+			}
+			if got.Visible != test.visible || got.Surface != test.surface || got.SurfaceKnown != test.known {
+				t.Errorf("status = %+v, want visible=%t surface=%t known=%t", got, test.visible, test.surface, test.known)
+			}
+		})
+	}
+}
+
 func TestParseCursorVisibleReadsTheVersionedPluginReply(t *testing.T) {
 	visible, ok := parseCursorVisible(`{"version":2,"visible":true}`)
 	if !ok || !visible {

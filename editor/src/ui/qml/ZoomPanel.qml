@@ -12,6 +12,19 @@ ColumnLayout {
         return null
     }
     readonly property bool readOnly: !!(root.selected && root.selected.baked === true)
+    readonly property int removableCount: {
+        let count = 0
+        for (let i = 0; i < editor.selectedZoomIds.length; ++i) {
+            const id = editor.selectedZoomIds[i]
+            for (let j = 0; j < editor.zooms.length; ++j) {
+                if (editor.zooms[j].id === id) {
+                    if (editor.zooms[j].baked !== true) count++
+                    break
+                }
+            }
+        }
+        return count
+    }
     readonly property var zoomStyle: editor.project.zoomStyle
     readonly property var motionPresets: [[2.6,170,44], [2.25,200,40], [1.4,300,34]]
     readonly property var motionCaptions: [
@@ -89,8 +102,8 @@ ColumnLayout {
             }
             EditorButton {
                 Layout.fillWidth: true
-                enabled: !root.readOnly
-                text: editor.selectedZoomIds.length > 1 ? "Remove " + editor.selectedZoomIds.length : "Remove"
+                enabled: root.removableCount > 0
+                text: root.removableCount > 1 ? "Remove " + root.removableCount : "Remove"
                 icon.source: "qrc:/reel/assets/icons/lucide/trash-2.svg"
                 destructive: true
                 onClicked: editor.removeSelectedZooms()
