@@ -677,18 +677,15 @@ Panel {
   readonly property real takeMenuRowHeight: Style.space(30)
   readonly property real takeMenuPadding: Style.space(5)
   readonly property real takeMenuBorderSpec: Border.flat(root.hairline, 1)
-  // Every take is a .reel bundle, so the menu is edit, rename, and delete.
-  // Export and share happen inside the editor.
-  readonly property var takeMenuItems: [
-    {
-      key: "edit",
-      label: root.takeMenuRow && Model.needsRender(root.takeMenuRow)
-        ? "Render in editor" : "Edit take",
-      glyph: "󰆐",
-      shortcut: "e"
-    },
-    { key: "rename", label: "Rename", glyph: "󰏫", shortcut: "n" },
-    {
+  // Every take opens in the editor. A rendered take also offers Play video
+  // here; unrendered takes have no video to play yet.
+  readonly property var takeMenuItems: {
+    var items = []
+    if (root.takeMenuRow && String(root.takeMenuRow.video || "") !== "")
+      items.push({ key: "play", label: "Play video", glyph: "󰐊", shortcut: "v" })
+    items.push({ key: "edit", label: "Edit take", glyph: "󰆐", shortcut: "e" })
+    items.push({ key: "rename", label: "Rename", glyph: "󰏫", shortcut: "n" })
+    items.push({
       key: "trash",
       label: root.trashArmedPath !== "" && root.takeMenuRow
         && root.trashArmedPath === String(root.takeMenuRow.path || "")
@@ -697,8 +694,9 @@ Panel {
       shortcut: "x",
       urgent: root.trashArmedPath !== "" && root.takeMenuRow
         && root.trashArmedPath === String(root.takeMenuRow.path || "")
-    }
-  ]
+    })
+    return items
+  }
 
   function takeMenuCardHeight() {
     if (root.takeMenuRenaming) return Style.space(52)
@@ -1381,15 +1379,22 @@ Panel {
     else root.start()
   }
 
-  // Enter on a history row plays the rendered export. A bundle that has not
-  // been rendered yet opens in the editor so it can be rendered/exported first.
-  function openVideo(row) {
+  // Activating a take opens a .reel bundle in the editor. Playing a rendered
+  // video is an explicit action from the take menu; legacy files still play.
+  function openTake(row) {
     if (root.renameInFlightPath !== "") return
-    if (row && Model.needsRender(row)) {
+    if (row && Model.isBundle(row.path)) {
       root.openEditor(row)
       return
     }
-    var command = Model.playCommand(row && row.path)
+    root.openVideo(row)
+  }
+
+  // Play a rendered take's saved video.
+  function openVideo(row) {
+    if (root.renameInFlightPath !== "") return
+    if (!row || String(row.video || "") === "") return
+    var command = Model.playCommand(row.path)
     if (command.length === 0) return
     playProc.command = command
     playProc.running = true
@@ -1543,7 +1548,10 @@ Panel {
     if (!root.takeMenuOpen || !row) return
     var item = root.takeMenuItems[root.takeMenuIndex]
     var key = item ? String(item.key || "") : ""
-    if (key === "edit") {
+    if (key === "play") {
+      root.closeTakeMenu()
+      root.openVideo(row)
+    } else if (key === "edit") {
       root.closeTakeMenu()
       root.openEditor(row)
     } else if (key === "rename") {
@@ -1884,7 +1892,7 @@ Panel {
       if (root.selectedIndex === 0) root.openFolder()
       else {
         var take = root.visibleRecents[root.selectedIndex - 1]
-        if (take) root.openVideo(take)
+        if (take) root.openTake(take)
       }
       break
     }
@@ -1901,6 +1909,11 @@ Panel {
         if (menuRow) root.openEditor(menuRow)
       }
       else if (menuKey === "n" && root.takeMenuRow) root.beginRename(root.takeMenuRow)
+      else if (menuKey === "v" && root.takeMenuRow) {
+        var playRow = root.takeMenuRow
+        root.closeTakeMenu()
+        root.openVideo(playRow)
+      }
       return
     }
     if (root.typingPrefix || root.typingReplaySeconds) return
@@ -4276,7 +4289,7 @@ Panel {
         Text {
           textFormat: Text.PlainText
           text: take.needsRender
-            ? "Not rendered · Enter opens editor · " + Model.takeMeta(take.row, root.historyTick)
+            ? "Not rendered"
             : Model.takeMeta(take.row, root.historyTick)
           color: take.armed ? root.urgent : root.dim
           font.family: root.fontFamily
@@ -4347,7 +4360,7 @@ Panel {
         root.focusSection = "recents"
         root.selectedIndex = take.rowIndex
         if (mouse.button === Qt.RightButton) take.openMenu()
-        else root.openVideo(take.row)
+        else root.openTake(take.row)
       }
     }
   }

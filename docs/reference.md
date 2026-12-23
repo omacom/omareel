@@ -516,8 +516,9 @@ A bundle is the normal output. For normal takes `screen.mp4` is cursor-free
 `input.jsonl` holds the pointer and shortcut events, and `capture.json` anchors
 the first frame and marks new takes `raw` so the saved render keeps only the
 capture, manual zooms, and cursor. By default the save pass publishes the bundle
-only: the panel shows a take that has no rendered video yet as **Not rendered**
-and Enter opens the editor, where exporting renders and publishes the MP4.
+only: the panel shows a take that has no rendered video yet as **Not rendered**;
+activating any take opens it in the editor, where exporting renders and publishes
+the MP4, and a rendered take offers **Play video** in its take menu.
 Turning **Render after take** on restores the automatic background render job
 (`kind: "render"`) with the editor's headless exporter; the bundle stays out of
 history while it runs, the job row reads **Rendering**, and the finished MP4 is
@@ -526,7 +527,7 @@ editor opens instead and no background render is started for that take (the
 editor exports it directly). `render.json` in the bundle records the
 output, so `reel play <take>` plays the rendered video (or the raw capture
 before one exists); `reel edit <bundle>` opens it in the editor; `reel edit` with no bundle opens the empty editor window. Without the
-editor package the bundle is still saved, and `Enter` plays its raw capture. Keyboard events use the
+editor package the bundle is still saved, and `reel play` plays its raw capture. Keyboard events use the
 bundle's `CLOCK_MONOTONIC` clock; an older take whose key log was stamped with
 wall-clock time is shifted onto the take clock when it opens, using
 `screen.mp4`'s save time and duration, so its shortcut pills still appear.

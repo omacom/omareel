@@ -16,15 +16,14 @@ TestCase {
     compare(Model.playCommand(null), [])
   }
 
-  // Every take is a .reel bundle; Enter plays its saved video. A bundle with no
-  // rendered video yet is routed to the editor through needsRender().
+  // Every take opens in the editor; playCommand is the explicit Play action.
   function test_aBundlePlaysItsSavedVideo() {
     compare(Model.playCommand("/videos/Recording.reel"), [
       "reel", "play", "/videos/Recording.reel"
     ])
   }
 
-  function test_onlyUnrenderedBundlesNeedTheEditor() {
+  function test_onlyUnrenderedBundlesAreMarkedNotRendered() {
     compare(Model.needsRender({ path: "/videos/Recording.reel", video: "" }), true)
     compare(Model.needsRender({ path: "/videos/Recording.reel" }), true)
     compare(Model.needsRender({

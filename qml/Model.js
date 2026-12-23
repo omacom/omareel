@@ -725,8 +725,8 @@ function isBundle(path) {
   return /\.(reel|omareel|omarecord)$/.test(value)
 }
 
-// A bundle without a rendered export needs the editor before it can play as a
-// finished take; its raw screen.mp4 is cursor-free and may be unzoomed.
+// A bundle without a rendered export is shown as Not rendered in history; the
+// take still opens in the editor, where it can be rendered/exported.
 function needsRender(row) {
   var r = object(row)
   var path = String(r.path || "")
