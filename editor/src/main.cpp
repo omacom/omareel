@@ -48,6 +48,7 @@ extern "C" int omr_ff_preload(void);
 #include <unistd.h>
 #include <csignal>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <memory>
 #include <optional>
@@ -85,6 +86,37 @@ static ResolvedFonts resolveFonts()
 static int usage(const QString &error = {})
 {
     return reel::cli::usage(error.toStdString());
+}
+
+// The live Wayland socket in the runtime directory. Background renders started
+// from a Hyprland keybind or other service can inherit no WAYLAND_DISPLAY or
+// DISPLAY; without the socket the exporter falls back to the much slower
+// software renderer.
+static QByteArray waylandDisplayFromRuntime()
+{
+    const QByteArray runtime = qgetenv("XDG_RUNTIME_DIR");
+    if (runtime.isEmpty()) return {};
+    const QDir dir(QString::fromLocal8Bit(runtime));
+    QByteArray best;
+    qint64 bestSeconds = -1;
+    qint64 bestNanos = -1;
+    const QStringList entries =
+        dir.entryList(QDir::System | QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot);
+    for (const QString &name : entries) {
+        if (!name.startsWith(QLatin1String("wayland-")) || name.endsWith(QLatin1String(".lock")))
+            continue;
+        const QByteArray path = QFile::encodeName(dir.filePath(name));
+        struct stat info {};
+        if (::stat(path.constData(), &info) != 0 || !S_ISSOCK(info.st_mode)) continue;
+        const qint64 seconds = qint64(info.st_mtim.tv_sec);
+        const qint64 nanos = qint64(info.st_mtim.tv_nsec);
+        if (seconds > bestSeconds || (seconds == bestSeconds && nanos > bestNanos)) {
+            best = name.toLocal8Bit();
+            bestSeconds = seconds;
+            bestNanos = nanos;
+        }
+    }
+    return best;
 }
 
 static void configureDebugScreenshot(QQmlApplicationEngine &engine, QGuiApplication &app)
@@ -443,6 +475,13 @@ int main(int argc, char **argv)
     if (!qEnvironmentVariableIsEmpty("REEL_SCREENSHOT")) {
         qputenv("QT_QPA_PLATFORM", "offscreen");
         qputenv("QT_QPA_PLATFORMTHEME", QByteArray());
+    }
+    if (exporting && qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY")
+        && qEnvironmentVariableIsEmpty("DISPLAY")
+        && qgetenv("QT_QPA_PLATFORM") != "offscreen"
+        && qgetenv("QT_QPA_PLATFORM") != "minimal") {
+        const QByteArray display = waylandDisplayFromRuntime();
+        if (!display.isEmpty()) qputenv("WAYLAND_DISPLAY", display);
     }
     if (qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY")
         && qEnvironmentVariableIsEmpty("DISPLAY")) {

@@ -203,11 +203,15 @@ func Finalize(ctx context.Context, spec Spec) error {
 		Resolution:       spec.Capture.Resolution,
 		ExportQuality:    spec.Capture.ExportQuality,
 		OverlayExclusion: spec.OverlayExclusion,
-		ManualZoom:       bakedZoom,
-		Cursor:           spec.Cursor,
-		Width:            spec.Capture.FrameWidth,
-		Height:           spec.Capture.FrameHeight,
-		Mode:             spec.Capture.Mode,
+		// A saved take starts from its capture, manual zooms, and cursor only.
+		// Click effects, click sound, keystrokes, backgrounds, and the camera
+		// bubble are added in the editor, never carried from the last take.
+		Raw:        true,
+		ManualZoom: bakedZoom,
+		Cursor:     spec.Cursor,
+		Width:      spec.Capture.FrameWidth,
+		Height:     spec.Capture.FrameHeight,
+		Mode:       spec.Capture.Mode,
 		Region: regionJSON{
 			X: spec.Capture.X,
 			Y: spec.Capture.Y,
@@ -591,7 +595,10 @@ type captureJSON struct {
 	Resolution       string `json:"resolution,omitempty"`
 	ExportQuality    string `json:"exportQuality,omitempty"`
 	OverlayExclusion string `json:"overlay_exclusion"`
-	ManualZoom       bool   `json:"manual_zoom,omitempty"`
+	// Raw marks a take whose saved render keeps only the capture, manual zooms,
+	// and cursor; the editor starts its effects neutral and can add them back.
+	Raw        bool `json:"raw,omitempty"`
+	ManualZoom bool `json:"manual_zoom,omitempty"`
 	// Cursor is the panel's Record cursor choice when the take started.
 	Cursor *bool `json:"cursor,omitempty"`
 	// AutoZoom stays false for new takes. Old bundles may carry true and the

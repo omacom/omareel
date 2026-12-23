@@ -296,8 +296,11 @@ read, the take still records and simply has no pointer telemetry, so the editor
 does not draw a synthetic pointer for it.
 
 The editor owns the pointer's appearance, clicks, and keystrokes. They live in
-its **Cursor** and **Keystrokes** panels, and the same values are stored in
-`reel.json` so a new bundle starts from the last choice:
+its **Cursor** and **Keystrokes** panels. Shared cursor and panel defaults are
+stored in `reel.json`, but a new saved take starts raw: it keeps the capture,
+editable manual zooms, and synthetic cursor, while click ring, click sound,
+keystrokes, background, and camera bubble start neutral. Those effects are added
+per take in the editor and are not rendered from the last take's choices.
 
 | Key | Editor control | Meaning |
 | --- | --- | --- |
@@ -321,8 +324,11 @@ panel's **Recording → Effects** section keeps **Manual zoom** and the shared
 choice (`None` or `Circle`), click sound, and ring colour in `project.json`, and
 its **Keystrokes** panel owns the shortcut pills, including the show switch,
 position, size, hold, and the raw spring keys (or `reel config set`). A new
-project starts from those shared cursor and keystroke values in `reel.json`;
-the click ring is **Circle** by default.
+saved take records `raw` in `capture.json` and starts without a click ring,
+click sound, keystroke pills, background, or camera bubble; add them in the
+editor, where they are saved to that bundle's `project.json`. Older bundles
+without the raw flag still start from the shared cursor and keystroke values
+in `reel.json`, with the click ring **Circle** by default.
 
 All capture keys are panel/Go-recorder settings: desktop audio, microphone,
 webcam, countdown, frame rate, capture quality, codec, resolution, replay,
@@ -394,7 +400,8 @@ renders it into previews and exports; the recorder does not draw it into
 
 - **Circle** is Omareel's click ring: a theme-accent expanding ring with a dark
   hairline at each recorded click, following the cursor and zoom camera.
-- **None** turns the ring off. The project default is **Circle**.
+- **None** turns the ring off. New saved takes start with **None**; older
+  projects without the raw flag default to **Circle**.
 
 The effect color comes from the active Omarchy theme's `accent`, read from
 `~/.local/state/omarchy/current/theme/colors.toml` (or the older
@@ -506,7 +513,8 @@ render them and never replaces `screen.mp4`.
 A bundle is the normal output. For normal takes `screen.mp4` is cursor-free
 (saved replays keep the compositor pointer because they have no pointer log),
 `input.jsonl` holds the pointer and shortcut events, and `capture.json` anchors
-the first frame. After the save pass, Reel starts a background render job
+the first frame and marks new takes `raw` so the saved render keeps only the
+capture, manual zooms, and cursor. After the save pass, Reel starts a background render job
 (`kind: "render"`) with the editor's headless exporter; the bundle stays out of
 history while it runs, the job row reads **Rendering**, and the finished MP4 is
 written to the recordings folder. When **Open editor after saving** is on, the
@@ -528,9 +536,10 @@ The recorder writes `project.json` with the zoom intervals as editable manual
 zooms; the editor applies them, so they can be moved, resized, or removed, and
 draws the synthetic cursor for the whole take. Older takes that marked their
 intervals `baked` already contain the zoom in `screen.mp4`; the editor shows
-those intervals but does not apply them again. A take recorded at 1× keeps the
-editor's usual automatic click zooms. The legacy hidden `.reel` sidecars below
-still describe MP4 takes saved before bundles.
+those intervals but does not apply them again. New takes record `auto_zoom:
+false` and start without click zooms; they are added with **Regenerate zooms**.
+The legacy hidden `.reel` sidecars below still describe MP4 takes saved before
+bundles.
 
 If `XDG_RUNTIME_DIR` is unset, the runtime files live under
 `~/.local/state/omarchy/reel/run` instead. The default output folder follows

@@ -266,6 +266,7 @@ impl ExportJob {
         if FileInfo::new(&project_path).is_file() {
             let (mut loaded, result) = Project::load(&project_path);
             result?;
+            let mut normalized = false;
             if loaded.apply_shared_style {
                 crate::shared_style::apply_to(&mut loaded);
                 crate::editor::bundle::apply_capture_cursor(&mut loaded, capture_cursor);
@@ -273,6 +274,14 @@ impl ExportJob {
                     crate::editor::bundle::apply_raw_capture_defaults(&mut loaded);
                 }
                 loaded.apply_shared_style = false;
+                normalized = true;
+            }
+            // The recorder's bare project can be migrated during the load above
+            // and written with the editor's defaults before the raw neutralization
+            // runs. Persist the normalized project so the bundle on disk starts
+            // with the same neutral effects the render used.
+            if normalized {
+                loaded.save(&project_path)?;
             }
             project = loaded;
         } else {

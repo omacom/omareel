@@ -120,6 +120,9 @@ func TestFinalizeWritesEditorBundle(t *testing.T) {
 	if capture.AutoZoom {
 		t.Error("new bundles must not ask the editor for automatic click zooms")
 	}
+	if !capture.Raw {
+		t.Error("new bundles must start raw: capture, manual zoom, and cursor only")
+	}
 	if !capture.ManualZoom {
 		t.Error("manual_zoom = false, want the live zoom trace")
 	}

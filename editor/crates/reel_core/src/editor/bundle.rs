@@ -400,11 +400,12 @@ pub(crate) fn apply_capture_export_defaults(project: &mut Project, capture: &Obj
 
 /// Neutralizes the automatic effects for a project made from a raw-mode take. The render is the
 /// bare capture with the shared synthetic cursor and any recorded or generated zooms: no
-/// background or theme canvas, frame, camera bubble, click ring, or keystroke pills. Zoom
-/// segments are preserved; every editor panel can add the removed layers back later, and the
-/// shared cursor style still applies.
+/// background or theme canvas, frame, camera bubble, click ring, click sound, or keystroke
+/// pills. Zoom segments are preserved; every editor panel can add the removed layers back later,
+/// and the shared cursor style still applies.
 pub fn apply_raw_capture_defaults(project: &mut Project) {
     project.cursor.click_effect = "none".into();
+    project.cursor.click_sound = "none".into();
     project.keystrokes.enabled = false;
     project.background.type_ = "none".into();
     project.camera.enabled = false;

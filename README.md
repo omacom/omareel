@@ -49,7 +49,9 @@ and the replay buffer need the GPU recorder.
   deletion.
 - Omarchy wallpaper and live accent-color integration.
 - Synthetic cursor smoothing, click rings (Circle or None), idle hiding, and
-  cursor-following automatic click zooms.
+  cursor-following automatic click zooms. Saved takes start with just the
+  capture, manual zoom, and cursor; click effects, click sound, keystrokes,
+  backgrounds, and the camera bubble are added in the editor.
 - Aspect presets, padding, rounded corners, inset borders, and configurable
   shadows.
 - Camera rotation, horizontal flip, layouts, independent shadow/border styling,

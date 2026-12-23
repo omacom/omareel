@@ -1959,13 +1959,14 @@ fn raw_capture_defaults_only_neutralize_automatic_effects() {
     let mut project = Project::defaults("raw", 2.0);
     project.camera.enabled = true;
     let Value::Object(shared) = crate::compat::qjson::from_json(
-        br#"{"cursorSize":2.25,"keystrokesEnabled":true}"#,
+        br#"{"cursorSize":2.25,"cursorClickSound":"soft","keystrokesEnabled":true}"#,
     )
     .unwrap() else {
         panic!("shared style fixture")
     };
     crate::shared_style::apply_json(&shared, &mut project);
     assert_eq!(project.cursor.click_effect, "ripple");
+    assert_eq!(project.cursor.click_sound, "soft");
     assert!(project.keystrokes.enabled);
     project.zooms = crate::zoom_timeline::generate(&[0.5], 2.0);
     let zooms = project.zooms.clone();
@@ -1975,6 +1976,7 @@ fn raw_capture_defaults_only_neutralize_automatic_effects() {
     // capture-only renders.
     assert_eq!(project.zooms, zooms);
     assert_eq!(project.cursor.click_effect, "none");
+    assert_eq!(project.cursor.click_sound, "none");
     assert!(!project.keystrokes.enabled);
     // Just the capture, cursor, and zooms: no theme canvas, frame, or camera bubble.
     assert_eq!(project.background.type_, "none");
