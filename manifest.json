@@ -58,7 +58,8 @@
       "replaySeconds": 30,
       "replayStorage": "ram",
       "replayFps": 0,
-      "openEditor": false
+      "openEditor": false,
+      "renderAfterTake": false
     },
     "schema": [
       {
@@ -228,6 +229,13 @@
         "label": "Open editor after saving",
         "defaultValue": false,
         "description": "Open a finished take in the editor once it is saved."
+      },
+      {
+        "key": "renderAfterTake",
+        "type": "boolean",
+        "label": "Render after take",
+        "defaultValue": false,
+        "description": "Render a finished take to MP4 after saving. Off saves only the editable bundle; open it in the editor to render and export."
       },
       {
         "key": "cursor",

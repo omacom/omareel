@@ -201,6 +201,7 @@ recorder. Unset keys fall back to the panel defaults above.
 | `exportQuality` | — | Export → Quality |
 | `resolution` | Recording → Resolution | Export → Resolution |
 | `openEditor` | Recording → Open editor after saving | — |
+| `renderAfterTake` | Recording → Render after take | — |
 | `cursor` | Recording → Record cursor | Cursor → Show cursor |
 
 Fresh installs default to 60 fps and a 1080p cap (`resolution`: `1920x1080`).
@@ -514,7 +515,10 @@ A bundle is the normal output. For normal takes `screen.mp4` is cursor-free
 (saved replays keep the compositor pointer because they have no pointer log),
 `input.jsonl` holds the pointer and shortcut events, and `capture.json` anchors
 the first frame and marks new takes `raw` so the saved render keeps only the
-capture, manual zooms, and cursor. After the save pass, Reel starts a background render job
+capture, manual zooms, and cursor. By default the save pass publishes the bundle
+only: the panel shows a take that has no rendered video yet as **Not rendered**
+and Enter opens the editor, where exporting renders and publishes the MP4.
+Turning **Render after take** on restores the automatic background render job
 (`kind: "render"`) with the editor's headless exporter; the bundle stays out of
 history while it runs, the job row reads **Rendering**, and the finished MP4 is
 written to the recordings folder. When **Open editor after saving** is on, the

@@ -70,20 +70,21 @@ type StartArgs struct {
 	DesktopDevice    *string
 	MicrophoneDevice *string
 
-	Webcam         *string
-	WebcamDevice   *string
-	Countdown      *string
-	FPS            *string
-	Quality        *string
-	ExportQuality  *string
-	Codec          *string
-	Resolution     *string
-	OutputDir      *string
-	FilenamePrefix *string
-	ManualZoom     *string
-	Cursor         *string
-	ZoomMax        *float64
-	OpenEditor     *string
+	Webcam          *string
+	WebcamDevice    *string
+	Countdown       *string
+	FPS             *string
+	Quality         *string
+	ExportQuality   *string
+	Codec           *string
+	Resolution      *string
+	OutputDir       *string
+	FilenamePrefix  *string
+	ManualZoom      *string
+	Cursor          *string
+	ZoomMax         *float64
+	OpenEditor      *string
+	RenderAfterTake *string
 }
 
 // AudioDevice is one capture device the active recorder can offer.
@@ -517,6 +518,7 @@ func (s *Service) Stop(discard bool) (string, error) {
 
 	audioDesktop, audioMic, audioDevice := current.DesktopAudio, current.MicrophoneAudio, ""
 	openEditor := false
+	renderAfterTake := false
 	manualZoomRigid := false
 	quality, resolution, exportQuality := "", "", ""
 	firstFrameUS := current.FirstFrameUS
@@ -529,6 +531,7 @@ func (s *Service) Stop(discard bool) (string, error) {
 		audioMic = settings.MicrophoneAudio
 		audioDevice = settings.MicrophoneDevice
 		openEditor = settings.OpenEditor
+		renderAfterTake = settings.RenderAfterTake
 		manualZoomRigid = settings.ManualZoom && settings.FollowPointer
 		quality = settings.Quality
 		resolution = settings.Resolution
@@ -563,6 +566,7 @@ func (s *Service) Stop(discard bool) (string, error) {
 		ExportQuality:    exportQuality,
 		Cursor:           cursor,
 		OpenEditor:       openEditor,
+		RenderAfterTake:  renderAfterTake,
 		OverlayExclusion: "fallback",
 	})
 	if spawnErr == nil {

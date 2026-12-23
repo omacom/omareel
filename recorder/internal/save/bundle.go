@@ -153,14 +153,17 @@ func (s *Service) finalizeBundleTake(ctx context.Context, args FinalizeArgs) err
 	// Editor auto-open and the background render cannot share a bundle: the
 	// render holds a shared lock while the editor needs the exclusive one.
 	// Open the editor instead of starting a render that would lose that race;
-	// if the editor cannot start, fall back to the background render.
+	// if the editor cannot start, fall back to the background render when
+	// rendering after a take is enabled.
 	if args.OpenEditor {
 		if err := s.openEditor(dir); err != nil {
 			s.logf("editor: %v", err)
 			s.notify("normal", "The take is saved, but the Reel editor could not start. Open it from Reel's history.")
-			s.startBundleRender(dir)
+			if args.RenderAfterTake {
+				s.startBundleRender(dir)
+			}
 		}
-	} else {
+	} else if args.RenderAfterTake {
 		s.startBundleRender(dir)
 	}
 	if config.LoadSettings(s.paths).NotificationsOn() && platform.ToolAvailable("omarchy-notification-send") {

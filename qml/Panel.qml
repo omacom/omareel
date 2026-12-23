@@ -162,7 +162,7 @@ Panel {
       return "Exporting " + (preset !== "" ? preset : "clip")
     }
     if (String((job && job.kind) || "") === "replay") return "Saving replay · publishing the clip"
-    if (String((job && job.kind) || "") === "render") return "Rendering · cursor, zooms, and theme"
+    if (String((job && job.kind) || "") === "render") return "Rendering · cursor and zooms"
     return "Saving · trimming and normalizing audio"
   }
 
@@ -382,6 +382,7 @@ Panel {
     "manualZoom": "on",
     "cursor": "on",
     "openEditor": "off",
+    "renderAfterTake": "off",
     "outputDir": "",
     "webcamDevice": "",
     "replayBuffer": "off",
@@ -543,7 +544,8 @@ Panel {
     { key: "replayLength", label: "Buffer length", glyph: "󰔛" },
     { key: "inputDevices", label: "Input devices", glyph: "󰍰", section: "Devices", kind: "page" },
     { key: "notifications", label: "Saved notification", glyph: "󰂚", section: "Saving" },
-    { key: "openEditor", label: "Open editor after saving", glyph: "󰆐" }
+    { key: "openEditor", label: "Open editor after saving", glyph: "󰆐" },
+    { key: "renderAfterTake", label: "Render after take", glyph: "󰐊" }
   ]
   readonly property var settingsTabs: [
     { id: "recording", label: "Recording", rows: root.recordingSettingRows }
@@ -678,7 +680,13 @@ Panel {
   // Every take is a .reel bundle, so the menu is edit, rename, and delete.
   // Export and share happen inside the editor.
   readonly property var takeMenuItems: [
-    { key: "edit", label: "Edit take", glyph: "󰆐", shortcut: "e" },
+    {
+      key: "edit",
+      label: root.takeMenuRow && Model.needsRender(root.takeMenuRow)
+        ? "Render in editor" : "Edit take",
+      glyph: "󰆐",
+      shortcut: "e"
+    },
     { key: "rename", label: "Rename", glyph: "󰏫", shortcut: "n" },
     {
       key: "trash",
@@ -893,6 +901,7 @@ Panel {
   function isSwitch(key) {
     return key === "desktopAudio" || key === "microphoneAudio"
       || key === "notifications" || key === "openEditor"
+      || key === "renderAfterTake"
       || key === "manualZoom" || key === "cursor"
       || key === "replayBuffer"
   }
@@ -913,6 +922,7 @@ Panel {
     case "resolution": return ["0x0", "3840x2160", "2560x1440", "1920x1080", "1280x720"]
     case "notifications": return ["on", "off"]
     case "openEditor": return ["on", "off"]
+    case "renderAfterTake": return ["off", "on"]
     case "manualZoom": return ["off", "on"]
     case "cursor": return ["on", "off"]
     case "replayBuffer": return ["off", "on"]
@@ -975,6 +985,7 @@ Panel {
     // snapping the row to its fallback.
     if ((key === "desktopAudio" || key === "microphoneAudio"
         || key === "notifications" || key === "openEditor"
+        || key === "renderAfterTake"
         || key === "manualZoom" || key === "cursor"
         || key === "replayBuffer")
         && (list.indexOf("on") >= 0)) {
@@ -990,6 +1001,7 @@ Panel {
     case "microphoneAudio":
     case "notifications":
     case "openEditor":
+    case "renderAfterTake":
     case "manualZoom":
     case "cursor":
     case "replayBuffer":
@@ -1266,6 +1278,7 @@ Panel {
       "--filename-prefix", root.valueString("filenamePrefix", ""),
       "--manual-zoom", root.currentValue("manualZoom"),
       "--open-editor", root.currentValue("openEditor"),
+      "--render-after-take", root.currentValue("renderAfterTake"),
       "--cursor", root.currentValue("cursor")
     ]
     // An explicit target skips the picker. `focused` is resolved by the engine
@@ -1368,11 +1381,14 @@ Panel {
     else root.start()
   }
 
-  // Enter on a history row plays the take: the rendered export beside a bundle
-  // when one exists, otherwise the raw screen.mp4 inside it. Only `e` opens the
-  // editor.
+  // Enter on a history row plays the rendered export. A bundle that has not
+  // been rendered yet opens in the editor so it can be rendered/exported first.
   function openVideo(row) {
     if (root.renameInFlightPath !== "") return
+    if (row && Model.needsRender(row)) {
+      root.openEditor(row)
+      return
+    }
     var command = Model.playCommand(row && row.path)
     if (command.length === 0) return
     playProc.command = command
@@ -4087,6 +4103,7 @@ Panel {
     property int rowIndex: 0
 
     readonly property bool armed: root.trashArmedPath !== "" && root.trashArmedPath === String(row.path || "")
+    readonly property bool needsRender: Model.needsRender(row)
     readonly property string preview: String(row.preview || "")
     readonly property bool removing: root.removingPath !== ""
       && root.removingPath === String(row.path || "")
@@ -4258,7 +4275,9 @@ Panel {
 
         Text {
           textFormat: Text.PlainText
-          text: Model.takeMeta(take.row, root.historyTick)
+          text: take.needsRender
+            ? "Not rendered · Enter opens editor · " + Model.takeMeta(take.row, root.historyTick)
+            : Model.takeMeta(take.row, root.historyTick)
           color: take.armed ? root.urgent : root.dim
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption

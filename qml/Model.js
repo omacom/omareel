@@ -725,9 +725,16 @@ function isBundle(path) {
   return /\.(reel|omareel|omarecord)$/.test(value)
 }
 
-// Enter plays a take. `reel play` chooses the rendered export beside a bundle
-// when one exists, otherwise the bundle's raw screen.mp4; the editor is left to
-// the `e` action.
+// A bundle without a rendered export needs the editor before it can play as a
+// finished take; its raw screen.mp4 is cursor-free and may be unzoomed.
+function needsRender(row) {
+  var r = object(row)
+  var path = String(r.path || "")
+  return isBundle(path) && String(r.video || "") === ""
+}
+
+// Enter plays a rendered take. `reel play` chooses the rendered export beside a
+// bundle when one exists; unrendered bundles are routed to the editor first.
 function playCommand(path) {
   var value = String(path || "")
   if (value === "") return []

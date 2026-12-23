@@ -164,6 +164,53 @@ func TestBackgroundRenderRefusesABundleHeldByAnEditor(t *testing.T) {
 	}
 }
 
+func TestFinalizeWithoutRenderAfterTakeSkipsBackgroundRender(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg is not installed")
+	}
+	root := t.TempDir()
+	paths := platform.ForTest(root)
+	platform.Prepare(paths)
+	dir := filepath.Join(root, "take.reel")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(dir, "screen.capture.mp4")
+	command := exec.Command("ffmpeg", "-y", "-loglevel", "error",
+		"-f", "lavfi", "-i", "color=c=black:s=64x64:d=0.2",
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", source)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Skipf("cannot build the fixture video: %v %s", err, output)
+	}
+	editorScript := filepath.Join(root, "reel-editor")
+	if err := os.WriteFile(editorScript, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REEL_EDITOR", editorScript)
+	service := New(paths)
+	err := service.finalizeBundleTake(context.Background(), FinalizeArgs{
+		File:         source,
+		Output:       dir,
+		Target:       "monitor:DP-1",
+		TargetKind:   "monitor",
+		TargetLabel:  "DP-1",
+		Monitor:      "DP-1",
+		StartedUS:    1_000_000,
+		StoppedUS:    2_000_000,
+		FirstFrameUS: 1_500_000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(paths.Saves)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("finalize started %d background render job(s) with renderAfterTake off", len(entries))
+	}
+}
+
 func TestFinalizeWithOpenEditorSkipsBackgroundRender(t *testing.T) {
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("ffmpeg is not installed")

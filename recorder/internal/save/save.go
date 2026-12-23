@@ -64,5 +64,6 @@ type FinalizeArgs struct {
 	AudioMic         bool
 	AudioDevice      string
 	OpenEditor       bool
+	RenderAfterTake  bool
 	OverlayExclusion string
 }

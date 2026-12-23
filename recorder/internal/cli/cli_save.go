@@ -56,6 +56,7 @@ func addSaveCommands(root *cobra.Command, svc *Engine) {
 			fps, _ := cmd.Flags().GetInt64("fps")
 			cursor, _ := cmd.Flags().GetBool("cursor")
 			openEditor, _ := cmd.Flags().GetBool("open-editor")
+			renderAfterTake, _ := cmd.Flags().GetBool("render-after-take")
 			overlayExclusion, _ := cmd.Flags().GetString("overlay-exclusion")
 			return svc.Save.Finalize(cmd.Context(), save.FinalizeArgs{
 				File:             file,
@@ -88,6 +89,7 @@ func addSaveCommands(root *cobra.Command, svc *Engine) {
 				FPS:              fps,
 				Cursor:           cursor,
 				OpenEditor:       openEditor,
+				RenderAfterTake:  renderAfterTake,
 				OverlayExclusion: overlayExclusion,
 			})
 		},
@@ -123,6 +125,7 @@ func addSaveCommands(root *cobra.Command, svc *Engine) {
 	flags.Int64("fps", 0, "Frame rate frozen with this bundle.")
 	flags.Bool("cursor", false, "Cursor visibility frozen with this bundle.")
 	flags.Bool("open-editor", false, "Open the editor after a bundle save.")
+	flags.Bool("render-after-take", false, "Render the bundle after saving.")
 	flags.String("overlay-exclusion", "", "Overlay exclusion mode for the bundle.")
 
 	renderBundle := &cobra.Command{

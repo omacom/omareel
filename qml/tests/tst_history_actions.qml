@@ -16,12 +16,23 @@ TestCase {
     compare(Model.playCommand(null), [])
   }
 
-  // Every take is a .reel bundle; Enter plays its saved video. The editor is
-  // the `e` action, not the row activation.
+  // Every take is a .reel bundle; Enter plays its saved video. A bundle with no
+  // rendered video yet is routed to the editor through needsRender().
   function test_aBundlePlaysItsSavedVideo() {
     compare(Model.playCommand("/videos/Recording.reel"), [
       "reel", "play", "/videos/Recording.reel"
     ])
+  }
+
+  function test_onlyUnrenderedBundlesNeedTheEditor() {
+    compare(Model.needsRender({ path: "/videos/Recording.reel", video: "" }), true)
+    compare(Model.needsRender({ path: "/videos/Recording.reel" }), true)
+    compare(Model.needsRender({
+      path: "/videos/Recording.reel", video: "/videos/Recording.mp4"
+    }), false)
+    compare(Model.needsRender({ path: "/videos/Recording.mp4", video: "/videos/Recording.mp4" }), false)
+    compare(Model.needsRender({}), false)
+    compare(Model.needsRender(null), false)
   }
 
   function test_savingRowShowsThePublishedName() {

@@ -13,7 +13,7 @@ import (
 
 func TestLoadSettingsCoercesShellText(t *testing.T) {
 	paths := platform.ForTest(t.TempDir())
-	body := `{"fps":"30","cursor":"off","zoomFollow":"push","countdown":"5","quality":8000}`
+	body := `{"fps":"30","cursor":"off","renderAfterTake":"on","zoomFollow":"push","countdown":"5","quality":8000}`
 	if err := os.WriteFile(paths.Config, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -24,6 +24,9 @@ func TestLoadSettingsCoercesShellText(t *testing.T) {
 	}
 	if settings.Cursor {
 		t.Error("cursor = true, want false")
+	}
+	if !settings.RenderAfterTake {
+		t.Error("renderAfterTake = false, want true")
 	}
 	if settings.FollowPointer {
 		t.Error("zoomFollow = follow, want push")
