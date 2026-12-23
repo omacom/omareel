@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/omacom/reel/internal/bundle"
 	"github.com/omacom/reel/internal/platform"
 	"github.com/omacom/reel/internal/state"
 )
@@ -44,8 +43,7 @@ func TestFinalizeBundleTakeWritesBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Keep the background render from finding an installed editor in a test
-	// that only checks the bundle save pass.
+	// Keep a system editor off PATH. This test only checks the bundle save pass.
 	t.Setenv("PATH", "/usr/bin:/bin")
 	service := New(paths)
 	err := service.finalizeBundleTake(context.Background(), FinalizeArgs{
@@ -129,42 +127,7 @@ func TestFinalizeReplayKeepsItsFrameRate(t *testing.T) {
 	}
 }
 
-func TestTailBufferKeepsTheOriginalEncoderError(t *testing.T) {
-	buffer := &tailBuffer{}
-	var lines []string
-	for i := 0; i < 10; i++ {
-		lines = append(lines, "detail line")
-	}
-	lines = append(lines, "[vost#0:0/h264_nvenc] Could not open encoder before EOF")
-	_, _ = buffer.Write([]byte(strings.Join(lines, "\n") + "\n"))
-	text := buffer.text()
-	if !strings.Contains(text, "Could not open encoder before EOF") {
-		t.Fatalf("tail lost the final error: %q", text)
-	}
-	if len(strings.Split(text, " | ")) != 11 {
-		t.Fatalf("tail should keep all %d lines, got %q", len(lines), text)
-	}
-}
-
-func TestBackgroundRenderRefusesABundleHeldByAnEditor(t *testing.T) {
-	root := t.TempDir()
-	paths := platform.ForTest(root)
-	dir := filepath.Join(root, "take.reel")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	held, err := bundle.LockExclusive(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer held.Close()
-	service := New(paths)
-	if err := service.RenderBundle(context.Background(), dir, filepath.Join(root, "take.mp4"), ""); err == nil {
-		t.Fatal("RenderBundle started while the bundle was held exclusively")
-	}
-}
-
-func TestFinalizeWithoutRenderAfterTakeSkipsBackgroundRender(t *testing.T) {
+func TestFinalizeDoesNotStartABackgroundRender(t *testing.T) {
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("ffmpeg is not installed")
 	}
@@ -207,7 +170,7 @@ func TestFinalizeWithoutRenderAfterTakeSkipsBackgroundRender(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(entries) != 0 {
-		t.Fatalf("finalize started %d background render job(s) with renderAfterTake off", len(entries))
+		t.Fatalf("finalize started %d background render job(s)", len(entries))
 	}
 }
 
@@ -337,32 +300,5 @@ func TestFinalizeFailureStillUpdatesItsOwnTake(t *testing.T) {
 	saved := state.LoadStateOrIdle(paths)
 	if saved.Status != state.StatusIdle || saved.Error == "" {
 		t.Fatalf("own failure state = %+v, want idle with an error", saved)
-	}
-}
-
-func TestRenderOutputUsesTheBundleFolder(t *testing.T) {
-	root := t.TempDir()
-	paths := platform.ForTest(root)
-	global := filepath.Join(root, "global")
-	custom := filepath.Join(root, "custom")
-	for _, dir := range []string{global, custom} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	settings, err := json.Marshal(map[string]any{"outputDir": global})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(paths.Config, settings, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	bundleDir := filepath.Join(custom, "take.reel")
-	if err := os.MkdirAll(bundleDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	output, ok := New(paths).renderOutput(bundleDir)
-	if !ok || output != filepath.Join(custom, "take.mp4") {
-		t.Fatalf("renderOutput = %q, %t; want %q in the take's folder", output, ok, filepath.Join(custom, "take.mp4"))
 	}
 }

@@ -150,21 +150,13 @@ func (s *Service) finalizeBundleTake(ctx context.Context, args FinalizeArgs) err
 	minutes := fmt.Sprintf("%02d:%02d", seconds/60, seconds%60)
 	s.logf("bundle: saved %s (%ds, %d bytes)", dir, seconds, size)
 
-	// Editor auto-open and the background render cannot share a bundle: the
-	// render holds a shared lock while the editor needs the exclusive one.
-	// Open the editor instead of starting a render that would lose that race;
-	// if the editor cannot start, fall back to the background render when
-	// rendering after a take is enabled.
+	// A saved take stays a bundle. The editor renders a video when the user
+	// exports; the save pass never starts that render.
 	if args.OpenEditor {
 		if err := s.openEditor(dir); err != nil {
 			s.logf("editor: %v", err)
 			s.notify("normal", "The take is saved, but the Reel editor could not start. Open it from Reel's history.")
-			if args.RenderAfterTake {
-				s.startBundleRender(dir)
-			}
 		}
-	} else if args.RenderAfterTake {
-		s.startBundleRender(dir)
 	}
 	if config.LoadSettings(s.paths).NotificationsOn() && platform.ToolAvailable("omarchy-notification-send") {
 		cmd := exec.Command("omarchy-notification-send", bundleNotificationArgv(args.Notification, minutes, preview, dir)...)

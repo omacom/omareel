@@ -25,8 +25,8 @@ func TestLoadSettingsCoercesShellText(t *testing.T) {
 	if settings.Cursor {
 		t.Error("cursor = true, want false")
 	}
-	if !settings.RenderAfterTake {
-		t.Error("renderAfterTake = false, want true")
+	if _, ok := settings.Extra["renderAfterTake"]; !ok {
+		t.Error("retired renderAfterTake key was dropped")
 	}
 	if settings.FollowPointer {
 		t.Error("zoomFollow = follow, want push")

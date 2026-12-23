@@ -4,15 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/omacom/reel/internal/history"
-	"github.com/omacom/reel/internal/platform"
 	"github.com/omacom/reel/internal/save"
 	"github.com/omacom/reel/internal/state"
 	"github.com/spf13/cobra"
 )
 
-// addSaveCommands adds the internal save-pass and background-render children.
-// Users reach them through `reel stop` and history, never directly.
+// addSaveCommands adds the internal save-pass child. Users reach it through
+// `reel stop`, never directly.
 func addSaveCommands(root *cobra.Command, svc *Engine) {
 	finalize := &cobra.Command{
 		Use:    "__finalize",
@@ -56,7 +54,6 @@ func addSaveCommands(root *cobra.Command, svc *Engine) {
 			fps, _ := cmd.Flags().GetInt64("fps")
 			cursor, _ := cmd.Flags().GetBool("cursor")
 			openEditor, _ := cmd.Flags().GetBool("open-editor")
-			renderAfterTake, _ := cmd.Flags().GetBool("render-after-take")
 			overlayExclusion, _ := cmd.Flags().GetString("overlay-exclusion")
 			return svc.Save.Finalize(cmd.Context(), save.FinalizeArgs{
 				File:             file,
@@ -89,7 +86,6 @@ func addSaveCommands(root *cobra.Command, svc *Engine) {
 				FPS:              fps,
 				Cursor:           cursor,
 				OpenEditor:       openEditor,
-				RenderAfterTake:  renderAfterTake,
 				OverlayExclusion: overlayExclusion,
 			})
 		},
@@ -125,30 +121,7 @@ func addSaveCommands(root *cobra.Command, svc *Engine) {
 	flags.Int64("fps", 0, "Frame rate frozen with this bundle.")
 	flags.Bool("cursor", false, "Cursor visibility frozen with this bundle.")
 	flags.Bool("open-editor", false, "Open the editor after a bundle save.")
-	flags.Bool("render-after-take", false, "Render the bundle after saving.")
 	flags.String("overlay-exclusion", "", "Overlay exclusion mode for the bundle.")
 
-	renderBundle := &cobra.Command{
-		Use:    "__render",
-		Short:  "Internal child process that renders a saved bundle.",
-		Hidden: true,
-		Args:   cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			bundleDir, _ := cmd.Flags().GetString("bundle")
-			output, _ := cmd.Flags().GetString("output")
-			job, _ := cmd.Flags().GetString("job")
-			if job != "" {
-				defer history.RemoveJob(svc.Paths, job)
-			}
-			if err := svc.Save.RenderBundle(cmd.Context(), bundleDir, output, job); err != nil {
-				platform.Notify("Reel", "The take is saved, but rendering failed. Press e to export it.", "normal")
-				return err
-			}
-			return nil
-		},
-	}
-	renderBundle.Flags().String("bundle", "", "Bundle to render.")
-	renderBundle.Flags().String("output", "", "Video to publish.")
-	renderBundle.Flags().String("job", "", "Runtime render job this process owns.")
-	root.AddCommand(finalize, renderBundle)
+	root.AddCommand(finalize)
 }

@@ -321,7 +321,6 @@ func (s *ReplayService) Save(ctx context.Context) (string, error) {
 		FPS:              fps,
 		Cursor:           false,
 		OpenEditor:       settings.OpenEditor,
-		RenderAfterTake:  settings.RenderAfterTake,
 		OverlayExclusion: "fallback",
 	})
 	if spawnErr != nil {

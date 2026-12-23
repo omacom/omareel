@@ -24,7 +24,7 @@ engine, so a normal install does not need Go.
 - `recorder/internal/telemetry/` — pointer telemetry capture, parsing, and storage.
 - `recorder/internal/process/` — child-process supervision and capture readiness.
 - `recorder/internal/webcam/` — the live preview stream and camera device list.
-- `recorder/internal/save/` — the bundle save pass and the editor's background render.
+- `recorder/internal/save/` — the bundle save pass. The editor renders a video when the user exports.
 - `recorder/internal/recorder/` — start/stop, capture process, encoder, audio, and target.
 - `recorder/internal/status/` — the status document and state recovery.
 - `qml/Panel.qml`, `qml/GuardedInput.qml`, `qml/CarryStart.qml`, `qml/Service.qml`,

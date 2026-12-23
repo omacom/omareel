@@ -10,9 +10,9 @@ import (
 	"github.com/omacom/reel/internal/platform"
 )
 
-// RenderRecord is the last automatic render published beside a bundle. The
-// editor can also be exported by hand, but the recorder's background render
-// writes this so Enter always plays the produced video.
+// RenderRecord points at a video published for a bundle. Older takes recorded
+// an automatic render here; `reel play` uses it before the editor's default
+// filename.
 type RenderRecord struct {
 	Path string `json:"path"`
 	At   int64  `json:"at,omitempty"`
@@ -36,7 +36,7 @@ func ReadRender(dir string) string {
 	return record.Path
 }
 
-// WriteRender records the video the background render published.
+// WriteRender records the video published for a bundle.
 func WriteRender(dir, output string) error {
 	body, err := json.MarshalIndent(RenderRecord{Path: output, At: platform.NowSecs()}, "", "  ")
 	if err != nil {
@@ -88,7 +88,7 @@ func IsAllowedOutput(path, bundleDir, outputDir string) bool {
 }
 
 // RenderedVideo returns a bundle's exported video when one exists: the
-// background render's sidecar first, then the editor's default name in the
+// recorded sidecar first, then the editor's default name in the
 // output folder or beside/inside the bundle. It never returns the raw capture.
 func RenderedVideo(dir, outputDir string) (string, bool) {
 	if !IsBundle(dir) {

@@ -40,7 +40,6 @@ type Settings struct {
 	WebcamShape      string  `json:"webcamShape"`
 	WebcamRadius     float64 `json:"webcamRadius"`
 	OpenEditor       bool    `json:"openEditor"`
-	RenderAfterTake  bool    `json:"renderAfterTake"`
 	Countdown        int64   `json:"countdown"`
 	FPS              int64   `json:"fps"`
 	DefaultsVersion  int     `json:"defaultsVersion,omitempty"`
@@ -96,7 +95,6 @@ func DefaultSettings() Settings {
 		WebcamShape:     "round",
 		WebcamRadius:    16,
 		OpenEditor:      false,
-		RenderAfterTake: false,
 		Countdown:       0,
 		FPS:             60,
 		DefaultsVersion: CurrentSettingsDefaultsVersion,
@@ -497,7 +495,6 @@ var settingsKinds = map[string]scalarKind{
 	"webcamShape":                  kindString,
 	"webcamRadius":                 kindFloat,
 	"openEditor":                   kindBool,
-	"renderAfterTake":              kindBool,
 	"desktopDevice":                kindString,
 	"microphoneDevice":             kindString,
 	"manualZoomMode":               kindString,

@@ -77,9 +77,6 @@ func (s *Service) SpawnFinalize(args FinalizeArgs) (int, error) {
 	if args.OpenEditor {
 		argv = append(argv, "--open-editor")
 	}
-	if args.RenderAfterTake {
-		argv = append(argv, "--render-after-take")
-	}
 	argv = append(argv,
 		"--monitor", args.Monitor,
 		"--backend", args.Backend,

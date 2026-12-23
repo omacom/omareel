@@ -99,8 +99,8 @@ Rules that follow from this:
 - **State & paths:** user config lives in `~/.config/omarchy/reel.json`; runtime
   state, the recorder socket, and logs live under `$XDG_RUNTIME_DIR/reel/`.
 - **Scope:** the panel owns recording and history; the editor app owns editing
-  and export. The Go save pass publishes the `.reel` bundle and starts the
-  editor's background render; it does not render effects itself.
+  and export. The Go save pass publishes the `.reel` bundle and does not render
+  it. The editor exports the video.
 - **Never block the shell:** QML must survive an engine error. Parse defensively,
   show `lastError`, never wait synchronously on a command.
 - **Static binary:** `bin/reel-native` is built by `scripts/refresh-dist` for
@@ -137,7 +137,7 @@ recorder/internal/zoom/           live zoom and recording zoom
 recorder/internal/telemetry/      pointer telemetry capture, parsing, storage
 recorder/internal/process/        child-process supervision and capture readiness
 recorder/internal/webcam/         live preview stream and camera device list
-recorder/internal/save/           bundle save pass and background editor render
+recorder/internal/save/           bundle save pass
 recorder/internal/recorder/       start/stop, capture process, encoder, audio, target
 recorder/internal/status/         status document and state recovery
 recorder/internal/doctor/         diagnostics, output folder, audio device list

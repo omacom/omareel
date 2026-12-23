@@ -382,7 +382,6 @@ Panel {
     "manualZoom": "on",
     "cursor": "on",
     "openEditor": "off",
-    "renderAfterTake": "off",
     "outputDir": "",
     "webcamDevice": "",
     "replayBuffer": "off",
@@ -531,7 +530,6 @@ Panel {
   }
 
   readonly property var recordingSettingRows: [
-    { key: "renderAfterTake", label: "Render after take", glyph: "󰐊" },
     { key: "desktopAudio", label: "Desktop audio", glyph: "󰕾", section: "Audio" },
     { key: "microphoneAudio", label: "Microphone", glyph: "󰍬" },
     { key: "fps", label: "Frame rate", glyph: "󰈰", section: "Video" },
@@ -899,7 +897,6 @@ Panel {
   function isSwitch(key) {
     return key === "desktopAudio" || key === "microphoneAudio"
       || key === "notifications" || key === "openEditor"
-      || key === "renderAfterTake"
       || key === "manualZoom" || key === "cursor"
       || key === "replayBuffer"
   }
@@ -920,7 +917,6 @@ Panel {
     case "resolution": return ["0x0", "3840x2160", "2560x1440", "1920x1080", "1280x720"]
     case "notifications": return ["on", "off"]
     case "openEditor": return ["on", "off"]
-    case "renderAfterTake": return ["off", "on"]
     case "manualZoom": return ["off", "on"]
     case "cursor": return ["on", "off"]
     case "replayBuffer": return ["off", "on"]
@@ -983,7 +979,6 @@ Panel {
     // snapping the row to its fallback.
     if ((key === "desktopAudio" || key === "microphoneAudio"
         || key === "notifications" || key === "openEditor"
-        || key === "renderAfterTake"
         || key === "manualZoom" || key === "cursor"
         || key === "replayBuffer")
         && (list.indexOf("on") >= 0)) {
@@ -999,7 +994,6 @@ Panel {
     case "microphoneAudio":
     case "notifications":
     case "openEditor":
-    case "renderAfterTake":
     case "manualZoom":
     case "cursor":
     case "replayBuffer":
@@ -1276,7 +1270,6 @@ Panel {
       "--filename-prefix", root.valueString("filenamePrefix", ""),
       "--manual-zoom", root.currentValue("manualZoom"),
       "--open-editor", root.currentValue("openEditor"),
-      "--render-after-take", root.currentValue("renderAfterTake"),
       "--cursor", root.currentValue("cursor")
     ]
     // An explicit target skips the picker. `focused` is resolved by the engine

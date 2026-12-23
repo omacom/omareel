@@ -1,5 +1,5 @@
-// Package save publishes a finished capture as a .reel bundle and starts the
-// editor's background render. It never edits or exports the take itself.
+// Package save publishes a finished capture as a .reel bundle. It never edits
+// or exports the take; the editor renders a video when the user exports.
 package save
 
 import (
@@ -64,6 +64,5 @@ type FinalizeArgs struct {
 	AudioMic         bool
 	AudioDevice      string
 	OpenEditor       bool
-	RenderAfterTake  bool
 	OverlayExclusion string
 }

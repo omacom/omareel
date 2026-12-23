@@ -101,10 +101,8 @@ func addStartFlags(cmd *cobra.Command) {
 	flags.String("cursor", "", "Show the cursor in the take: on or off.")
 	flags.Float64("zoom-max", 0, "Maximum manual zoom depth.")
 	flags.String("open-editor", "", "Open the editor after saving: on or off.")
-	flags.String("render-after-take", "", "Render the saved take after saving: on or off.")
 	flags.Bool("no-open", false, "Do not open the editor after saving.")
 	_ = flags.MarkHidden("open-editor")
-	_ = flags.MarkHidden("render-after-take")
 	_ = flags.MarkHidden("no-open")
 }
 
@@ -184,7 +182,6 @@ func startArgs(cmd *cobra.Command) recorder.StartArgs {
 		Cursor:           optionalString(cmd, "cursor"),
 		ZoomMax:          optionalFloat(cmd, "zoom-max"),
 		OpenEditor:       optionalString(cmd, "open-editor"),
-		RenderAfterTake:  optionalString(cmd, "render-after-take"),
 	}
 	if noOpen, _ := cmd.Flags().GetBool("no-open"); noOpen {
 		off := "off"

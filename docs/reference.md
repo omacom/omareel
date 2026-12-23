@@ -201,7 +201,6 @@ recorder. Unset keys fall back to the panel defaults above.
 | `exportQuality` | — | Export → Quality |
 | `resolution` | Recording → Resolution | Export → Resolution |
 | `openEditor` | Recording → Open editor after saving | — |
-| `renderAfterTake` | Recording → Render after take | — |
 | `cursor` | Recording → Record cursor | Cursor → Show cursor |
 
 Fresh installs default to 60 fps and a 1080p cap (`resolution`: `1920x1080`).
@@ -458,11 +457,12 @@ and environment variables.
 
 ## Default render
 
-Every take records the untouched 1× capture, saves the editable `.reel` bundle,
-and renders automatically. New editor projects start with no background, so the
-published MP4 is the capture with the synthetic cursor and any live manual
-zooms — no theme canvas, padding, frame, shadow, camera bubble, click zooms,
-click ring, or keystroke pills. Add those in the editor when you want them;
+Every take records the untouched 1× capture and saves the editable `.reel`
+bundle. Saving does not render a video. Open the take in the editor and export
+when you want an MP4. New editor projects start with no background, so that
+export is the capture with the synthetic cursor and any live manual zooms — no
+theme canvas, padding, frame, shadow, camera bubble, click zooms, click ring,
+or keystroke pills. Add those in the editor when you want them;
 the bundle keeps
 pointer/click and keyboard telemetry, audio, and the optional `camera.mp4` track
 beside the cursor-free `screen.mp4`, and every editor panel can change the look
@@ -506,7 +506,7 @@ render them and never replaces `screen.mp4`.
 | `$XDG_RUNTIME_DIR/reel/next-preview-*.jpg` | Still produced by `reel preview` |
 | `~/.reel/previews` | History and notification thumbnails; survives cache cleanup |
 | `~/.local/state/omarchy/reel/pending-quarantine.json` | Captures withheld from history until their countdown is moved aside |
-| `~/Videos/reel` | Default recordings folder (`outputDir`): takes as `<take>.reel/` bundles with `screen.mp4`, `screen.mp4.ts`, `capture.json`, `input.jsonl`, `thumb.jpg`, optional `camera.mp4`, a recorder-written `project.json` for a manual-zoom take, and `render.json` after a background render, plus rendered videos and exports |
+| `~/Videos/reel` | Default recordings folder (`outputDir`): takes as `<take>.reel/` bundles with `screen.mp4`, `screen.mp4.ts`, `capture.json`, `input.jsonl`, `thumb.jpg`, optional `camera.mp4`, a recorder-written `project.json` for a manual-zoom take, and `render.json` when a rendered video was recorded for the bundle, plus rendered videos and exports |
 | `~/.reel/takes` | Legacy hidden take library; moved into the recordings folder on the first run after upgrading |
 | `~/Videos/reel/.reel-replay` | Hidden staging folder for replay saves; cleaned when the buffer starts |
 | `~/Videos/reel/.reel` | Hidden project and telemetry sidecars for legacy MP4 takes |
@@ -519,13 +519,9 @@ capture, manual zooms, and cursor. By default the save pass publishes the bundle
 only: the panel shows a take that has no rendered video yet as **Not rendered**;
 activating any take opens it in the editor, where exporting renders and publishes
 the MP4, and a rendered take offers **Play video** in its take menu.
-Turning **Render after take** on restores the automatic background render job
-(`kind: "render"`) with the editor's headless exporter; the bundle stays out of
-history while it runs, the job row reads **Rendering**, and the finished MP4 is
-written to the recordings folder. When **Open editor after saving** is on, the
-editor opens instead and no background render is started for that take (the
-editor exports it directly). `render.json` in the bundle records the
-output, so `reel play <take>` plays the rendered video (or the raw capture
+When **Open editor after saving** is on, the editor opens as soon as the bundle
+is saved. `render.json` in an older bundle records a video a previous version
+rendered automatically, so `reel play <take>` plays the rendered video (or the raw capture
 before one exists); `reel edit <bundle>` opens it in the editor; `reel edit` with no bundle opens the empty editor window. Without the
 editor package the bundle is still saved, and `reel play` plays its raw capture. Keyboard events use the
 bundle's `CLOCK_MONOTONIC` clock; an older take whose key log was stamped with

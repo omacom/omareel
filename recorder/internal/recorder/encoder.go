@@ -177,7 +177,6 @@ func resolveSettings(paths platform.Paths, options StartArgs) *config.Settings {
 	settings.ManualZoom = overrideSwitch(options.ManualZoom, settings.ManualZoom)
 	settings.Cursor = overrideSwitch(options.Cursor, settings.Cursor)
 	settings.OpenEditor = overrideSwitch(options.OpenEditor, settings.OpenEditor)
-	settings.RenderAfterTake = overrideSwitch(options.RenderAfterTake, settings.RenderAfterTake)
 
 	// Manual zoom magnifies the compositor live. The capture is always
 	// cursor-free, so the pointer setting no longer gates it: the recorder

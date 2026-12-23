@@ -58,9 +58,8 @@ and the replay buffer need the GPU recorder.
   and 720p/1080p capture.
 - Hardware-accelerated MP4 export with CPU fallback, plus GIF export.
 - Self-contained `.reel` project bundles that preserve the source capture,
-  telemetry, and editor state. Takes save immediately by default; turn on
-  **Render after take** to auto-render an MP4 after saving, or open the take in
-  the editor to render and export it.
+  telemetry, and editor state. A take saves as the bundle; open it in the
+  editor to render and export an MP4.
 - Legacy `.omareel` and `.omarecord` bundles remain editable, and old settings
   and recordings folders migrate on first use.
 
