@@ -279,9 +279,10 @@ impl ExportJob {
             // The recorder's bare project can be migrated during the load above
             // and written with the editor's defaults before the raw neutralization
             // runs. Persist the normalized project so the bundle on disk starts
-            // with the same neutral effects the render used.
+            // with the same neutral effects the render used. A read-only bundle
+            // still exports with the normalized project held in memory.
             if normalized {
-                loaded.save(&project_path)?;
+                let _ = loaded.save(&project_path);
             }
             project = loaded;
         } else {

@@ -48,8 +48,11 @@ extern "C" int omr_ff_preload(void);
 #include <unistd.h>
 #include <csignal>
 #include <fcntl.h>
+#include <poll.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/un.h>
 #include <memory>
 #include <optional>
 #include <thread>
@@ -88,10 +91,37 @@ static int usage(const QString &error = {})
     return reel::cli::usage(error.toStdString());
 }
 
+// A stale socket left by a crashed compositor cannot be used for Wayland.
+// Probe with a short non-blocking connect so only a listening server counts.
+static bool waylandSocketAccepts(const QByteArray &path)
+{
+    if (path.isEmpty() || path.size() >= int(sizeof(sockaddr_un::sun_path))) return false;
+    const int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) return false;
+    const int flags = ::fcntl(fd, F_GETFL, 0);
+    if (flags >= 0) ::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    sockaddr_un address {};
+    address.sun_family = AF_UNIX;
+    std::memcpy(address.sun_path, path.constData(), size_t(path.size()));
+    bool alive = false;
+    if (::connect(fd, reinterpret_cast<sockaddr *>(&address), sizeof(address)) == 0) {
+        alive = true;
+    } else if (errno == EINPROGRESS) {
+        pollfd pending{fd, POLLOUT, 0};
+        if (::poll(&pending, 1, 50) > 0) {
+            int error = 0;
+            socklen_t length = sizeof(error);
+            alive = ::getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &length) == 0 && error == 0;
+        }
+    }
+    ::close(fd);
+    return alive;
+}
+
 // The live Wayland socket in the runtime directory. Background renders started
 // from a Hyprland keybind or other service can inherit no WAYLAND_DISPLAY or
 // DISPLAY; without the socket the exporter falls back to the much slower
-// software renderer.
+// software renderer. Skip stale sockets so the headless fallback still works.
 static QByteArray waylandDisplayFromRuntime()
 {
     const QByteArray runtime = qgetenv("XDG_RUNTIME_DIR");
@@ -108,6 +138,7 @@ static QByteArray waylandDisplayFromRuntime()
         const QByteArray path = QFile::encodeName(dir.filePath(name));
         struct stat info {};
         if (::stat(path.constData(), &info) != 0 || !S_ISSOCK(info.st_mode)) continue;
+        if (!waylandSocketAccepts(path)) continue;
         const qint64 seconds = qint64(info.st_mtim.tv_sec);
         const qint64 nanos = qint64(info.st_mtim.tv_nsec);
         if (seconds > bestSeconds || (seconds == bestSeconds && nanos > bestNanos)) {
