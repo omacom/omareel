@@ -1311,6 +1311,7 @@ private slots:
         const QVariantList heights = dialog->property("heights").toList();
         QVERIFY(!heights.isEmpty());
         QCOMPARE(heights.first().toMap().value(QStringLiteral("value")).toInt(), 180);
+        QCOMPARE(heights.size(), 1);
         const QVariantList rates = dialog->property("rates").toList();
         QVERIFY(std::any_of(rates.begin(), rates.end(), [](const QVariant &rate) {
             return rate.toMap().value(QStringLiteral("value")).toInt() == 120;

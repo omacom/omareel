@@ -141,10 +141,12 @@ not apply them. Video remains unchanged while clip, style, cursor, and zoom edit
 `project.json`.
 
 A bundle without `project.json` starts from the cursor and keystroke defaults in
-`${XDG_CONFIG_HOME}/omarchy/reel.json`, the same file the Reel panel edits. Changing a cursor or
-keystroke value in the editor writes it back there, so the panel shows the new value when it
-opens and the next take starts from it. Capture settings (audio, webcam, countdown, frame
-rate, folder, and prefix) belong to the panel's Go recorder.
+`${XDG_CONFIG_HOME}/omarchy/reel.json`, the same file the Reel panel edits. Changing a cursor,
+keystroke, or export-quality value in the editor writes it back there, so the panel shows the new
+value when it opens and the next take starts from it. Export frame rate and size belong to the
+take's project. Capture settings (audio, webcam, countdown, frame rate, resolution, folder, and
+prefix) belong to the panel's Go recorder; frame rate and resolution are config keys rather than
+panel rows.
 
 ## Environment
 

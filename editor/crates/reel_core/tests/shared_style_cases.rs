@@ -93,7 +93,7 @@ fn the_editor_writes_only_the_values_it_changed() {
 }
 
 #[test]
-fn export_changes_write_the_panels_output_keys() {
+fn export_quality_is_shared_but_frame_rate_and_size_stay_with_the_take() {
     let config = Config::new("export");
     std::fs::write(
         config.settings(),
@@ -109,9 +109,16 @@ fn export_changes_write_the_panels_output_keys() {
         &["export.fps".to_owned(), "export.height".to_owned(), "export.quality".to_owned()],
     );
 
+    assert!(!shared_style::SHARED_PATHS.contains(&"export.fps"));
+    assert!(!shared_style::SHARED_PATHS.contains(&"export.height"));
+    assert!(shared_style::SHARED_PATHS.contains(&"export.quality"));
     let saved = read(&config.settings());
-    assert_eq!(saved.value("fps").to_int(0), 120);
-    assert_eq!(saved.value("resolution").to_string_or(""), "2560x1440");
+    assert_eq!(saved.value("fps").to_int(0), 30, "an export rate must not change capture");
+    assert_eq!(
+        saved.value("resolution").to_string_or(""),
+        "1920x1080",
+        "an export size must not change capture"
+    );
     assert_eq!(saved.value("exportQuality").to_string_or(""), "studio");
 }
 

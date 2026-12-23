@@ -365,6 +365,10 @@ impl Document {
         self.recording.fps
     }
 
+    pub fn capture_fps(&self) -> f64 {
+        self.recording.capture_fps
+    }
+
     pub fn has_audio(&self) -> bool {
         self.recording.has_audio
     }

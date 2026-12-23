@@ -114,6 +114,7 @@ pub mod qobject {
         #[qproperty(i32, source_height, READ = source_height, CONSTANT)]
         #[qproperty(f64, capture_scale, READ = capture_scale, CONSTANT)]
         #[qproperty(f64, fps, READ = fps, CONSTANT)]
+        #[qproperty(f64, capture_fps, READ = capture_fps, CONSTANT)]
         #[qproperty(bool, has_audio, READ = has_audio, CONSTANT)]
         #[qproperty(bool, has_desktop_audio, READ = has_desktop_audio, CONSTANT)]
         #[qproperty(bool, has_microphone_audio, READ = has_microphone_audio, CONSTANT)]
@@ -224,6 +225,7 @@ pub mod qobject {
         fn source_height(self: &Editor) -> i32;
         fn capture_scale(self: &Editor) -> f64;
         fn fps(self: &Editor) -> f64;
+        fn capture_fps(self: &Editor) -> f64;
         fn has_audio(self: &Editor) -> bool;
         fn has_desktop_audio(self: &Editor) -> bool;
         fn has_microphone_audio(self: &Editor) -> bool;
@@ -1002,6 +1004,10 @@ impl qobject::Editor {
         self.document.as_ref().map_or(60.0, Document::fps)
     }
 
+    fn capture_fps(&self) -> f64 {
+        self.document.as_ref().map_or(60.0, Document::capture_fps)
+    }
+
     fn has_audio(&self) -> bool {
         self.document.as_ref().is_some_and(Document::has_audio)
     }
@@ -1333,8 +1339,9 @@ impl qobject::Editor {
         self.as_mut().flush_shared_style();
     }
 
-    /// Writes a cursor or keystroke change to the recorder's settings once the
-    /// edit settles, so the panel shows the same values the next time it opens.
+    /// Writes a cursor, keystroke, or export-quality change to the recorder's
+    /// settings once the edit settles, so the panel shows the same values the
+    /// next time it opens.
     fn flush_shared_style(mut self: Pin<&mut Self>) {
         if self.shared_style_paths.is_empty() {
             return;

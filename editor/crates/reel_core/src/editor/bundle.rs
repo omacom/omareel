@@ -169,6 +169,9 @@ pub struct Recording {
     pub source_height: i32,
     pub capture_scale: f64,
     pub fps: f64,
+    /// The take's recorded frame rate from `capture.json` (`fps` in the file).
+    /// `fps` above stays the media's probed rate for playback and motion.
+    pub capture_fps: f64,
     pub has_audio: bool,
     pub has_desktop_audio: bool,
     pub has_microphone_audio: bool,
@@ -184,6 +187,7 @@ impl Default for Recording {
             source_height: 0,
             capture_scale: 1.0,
             fps: 60.0,
+            capture_fps: 60.0,
             has_audio: false,
             has_desktop_audio: false,
             has_microphone_audio: false,
@@ -517,6 +521,7 @@ pub fn load_bundle(bundle_path: &str, probes: &Probes) -> Result<Bundle, String>
         source_height: info.height,
         source_duration: info.duration,
         fps: if info.fps > 0.0 { info.fps } else { 60.0 },
+        capture_fps: if info.fps > 0.0 { info.fps } else { 60.0 },
         has_audio: info.audio,
         ..Recording::default()
     };
@@ -529,6 +534,12 @@ pub fn load_bundle(bundle_path: &str, probes: &Probes) -> Result<Bundle, String>
         let scale = capture_root.value("scale").to_double(1.0);
         if scale > 0.0 {
             recording.capture_scale = scale;
+        }
+        // The take's own frame rate caps the export dialog and seeds its
+        // default. Older bundles without it keep the probed media rate.
+        let recorded_fps = capture_root.value("fps").to_int(0);
+        if recorded_fps > 0 {
+            recording.capture_fps = f64::from(recorded_fps);
         }
         let audio = capture_root.value("audio").to_object();
         recording.has_desktop_audio = info.audio && audio.value("desktop").to_bool(false);
@@ -558,7 +569,7 @@ pub fn load_bundle(bundle_path: &str, probes: &Probes) -> Result<Bundle, String>
             recording.camera.is_some(),
             &camera_capture,
         );
-        apply_capture_export_defaults(&mut project, &capture_root, recording.source_height, recording.fps);
+        apply_capture_export_defaults(&mut project, &capture_root, recording.source_height, recording.capture_fps);
         if raw_capture {
             apply_raw_capture_defaults(&mut project);
         }

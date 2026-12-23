@@ -1,10 +1,15 @@
-//! The cursor and keystroke defaults the panel and the editor share.
+//! The cursor, keystroke, and export-quality defaults the panel and the editor
+//! share.
 //!
 //! The recorder keeps its settings in `$XDG_CONFIG_HOME/omarchy/reel.json`. The
 //! panel edits the same file through `reel config`, so a new bundle starts from
 //! the cursor style the user picked there. When the editor changes one of those
 //! values it writes the style block back, and the panel shows the result the
 //! next time it opens.
+//!
+//! Capture settings (`fps`, `resolution`, `quality`) and the export frame rate or
+//! size belong to the take, not this shared file: a small share export must not
+//! lower what the next take captures.
 //!
 //! Only the editor's own defaults are read and written here. Every other key in
 //! the recorder's file is kept as it is.
@@ -160,7 +165,7 @@ pub fn apply_to(project: &mut Project) {
 }
 
 /// Every path [`save_paths`] understands.
-pub const SHARED_PATHS: [&str; 19] = [
+pub const SHARED_PATHS: [&str; 17] = [
     "cursor.visible",
     "cursor.size",
     "cursor.style",
@@ -177,10 +182,9 @@ pub const SHARED_PATHS: [&str; 19] = [
     "keystrokes.position",
     "keystrokes.size",
     "keystrokes.holdMs",
-    // The export dialog's output preset is the panel's recording preset. A
-    // change here is what the next take and the panel show.
-    "export.fps",
-    "export.height",
+    // Export quality is the editor's default for the next take; export frame
+    // rate and size stay in the take's project so a share export cannot change
+    // what the recorder captures next.
     "export.quality",
 ];
 
@@ -257,31 +261,10 @@ fn write_path(root: &mut Object, project: &Project, path: &str) {
         "keystrokes.holdMs" => {
             root.insert("keystrokesHoldMs", Value::from(keystrokes.hold_ms));
         }
-        "export.fps" => {
-            root.insert("fps", Value::from(project.export_settings.fps));
-        }
-        "export.height" => {
-            root.insert("resolution", Value::from(resolution_for_height(project.export_settings.height)));
-            // Keep in step with CurrentSettingsDefaultsVersion in recorder/internal/config/settings.go:
-            // choosing Native (0x0) here is a real choice, not the old untouched default.
-            root.insert("defaultsVersion", Value::from(3));
-        }
         "export.quality" => {
             root.insert("exportQuality", Value::from(project.export_settings.quality.as_str()));
         }
         _ => {}
-    }
-}
-
-/// The panel's shared resolution value for an export height. The standard
-/// heights stay exact; anything else (the source's own height) is Native.
-fn resolution_for_height(height: i32) -> &'static str {
-    match height {
-        2160 => "3840x2160",
-        1440 => "2560x1440",
-        1080 => "1920x1080",
-        720 => "1280x720",
-        _ => "0x0",
     }
 }
 
@@ -370,7 +353,7 @@ mod tests {
     }
 
     #[test]
-    fn export_changes_write_the_panels_output_keys() {
+    fn export_quality_is_shared_but_frame_rate_and_size_stay_with_the_take() {
         let mut project = Project::defaults("demo", 1.0);
         project.export_settings.fps = 120;
         project.export_settings.height = 1440;
@@ -379,9 +362,9 @@ mod tests {
         for path in ["export.fps", "export.height", "export.quality"] {
             write_path(&mut root, &project, path);
         }
-        assert_eq!(root.value("fps").to_int(0), 120);
-        assert_eq!(root.value("resolution").to_string_or(""), "2560x1440");
-        assert_eq!(root.value("defaultsVersion").to_int(0), 3);
+        assert!(root.value("fps").is_undefined());
+        assert!(root.value("resolution").is_undefined());
+        assert!(root.value("defaultsVersion").is_undefined());
         assert_eq!(root.value("exportQuality").to_string_or(""), "studio");
     }
 

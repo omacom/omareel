@@ -122,17 +122,6 @@
         "description": "Seconds shown before the recording starts."
       },
       {
-        "key": "fps",
-        "type": "enum",
-        "label": "Frame rate",
-        "options": [
-          30,
-          60,
-          120
-        ],
-        "defaultValue": 60
-      },
-      {
         "key": "codec",
         "type": "enum",
         "label": "Video codec",
@@ -150,20 +139,6 @@
         "label": "Export quality",
         "defaultValue": "",
         "description": "Export preset the editor starts from. Empty follows Capture quality."
-      },
-      {
-        "key": "resolution",
-        "type": "enum",
-        "label": "Resolution cap",
-        "options": [
-          "0x0",
-          "3840x2160",
-          "2560x1440",
-          "1920x1080",
-          "1280x720"
-        ],
-        "defaultValue": "1920x1080",
-        "description": "Caps the capture at the chosen size; 0x0 keeps the crop or monitor at native size."
       },
       {
         "key": "outputDir",

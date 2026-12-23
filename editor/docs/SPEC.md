@@ -69,8 +69,8 @@ capture.json        { "version":1, "backend":"ext-image-copy-capture", "fps":60,
                       "manual_zoom":true,   # optional: source was recorded while zoomed
                       "auto_zoom":false,    # legacy flag; new takes false, old ones may be true
                       "quality":"very_high",         # optional: capture level at record time
-                      "resolution":"0x0",            # optional: shared output size, 0x0 = native
-                      "exportQuality":"social" }     # optional: output preset frozen with the take
+                      "resolution":"0x0",            # optional: capture resolution cap, 0x0 = native
+                      "exportQuality":"social" }     # optional: export quality preset frozen with the take
 input.jsonl         one event per line, monotonic us, already converted to VIDEO PIXEL coords:
                     {"t":123456,"k":"m","x":1204.8,"y":301.2}          move sample
                     {"t":...,"k":"d","b":"left"|"right"|"middle","x":..,"y":..}   button down
@@ -84,12 +84,14 @@ project.json        editor state, see §3. Created on first open with defaults; 
                     zooms are marked "manual":true and are editable. Older takes may
                     mark them "baked":true because screen.mp4 already contains the
                     zoom; the editor shows those but does not apply them. Cursor,
-                    keystroke, and export defaults come from the recorder's
+                    keystroke, and export-quality defaults come from the recorder's
                     $XDG_CONFIG_HOME/omarchy/reel.json; editing them writes back there.
+                    Export frame rate and size stay in this project.
                     A take recorded with an output preset starts its export dialog
-                    from that preset; the values are frozen in capture.json (or in the
-                    recorder-written project.json) so opening a take later does not
-                    borrow the panel's current settings.
+                    from its captured frame rate and size and its export quality; the
+                    values are frozen in capture.json (or in the recorder-written
+                    project.json) so opening a take later does not borrow the panel's
+                    current settings.
 thumb.jpg           first-frame thumbnail for the open window and history.
 ```
 
@@ -199,9 +201,10 @@ than at the side; untouched old camera shadow, border width, and offset values m
 defaults, and the shadow and border stay switched as they were.
 
 Output size: derived from `aspect` + `export.height`; width = height × aspect (round to even).
-For `auto`, aspect = cropped source aspect. A new project takes the frame rate from the take,
-the source height for Native, and the export preset from the panel; the export dialog writes any
-change back to `reel.json` as `fps`, `resolution`, and `exportQuality`.
+For `auto`, aspect = cropped source aspect. A new project takes the frame rate and export size
+from the take's capture preset, and the export preset from the panel. Changing the export frame
+rate or size stays in that bundle's `project.json`; only the export quality preset is written back
+to `reel.json` (`exportQuality`).
 
 ### Click-zoom generation (on first open for legacy auto-zoom, and via "Regenerate zooms")
 

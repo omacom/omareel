@@ -532,8 +532,6 @@ Panel {
   readonly property var recordingSettingRows: [
     { key: "desktopAudio", label: "Desktop audio", glyph: "󰕾", section: "Audio" },
     { key: "microphoneAudio", label: "Microphone", glyph: "󰍬" },
-    { key: "fps", label: "Frame rate", glyph: "󰈰", section: "Video" },
-    { key: "resolution", label: "Resolution", glyph: "󰍹" },
     { key: "countdown", label: "Countdown", glyph: "󰔛", section: "Capture" },
     { key: "webcam", label: "Webcam corner", glyph: "󰄀" },
     { key: "manualZoom", label: "Manual zoom", glyph: "󰍉", section: "Effects" },
@@ -937,9 +935,9 @@ Panel {
     }
   }
 
-  // The editor's export preset follows the panel's capture level until the
-  // user picks one explicitly. The editor writes that choice back, so the two
-  // sides never drift.
+  // The editor's export-quality preset follows the panel's capture level until
+  // the user picks one explicitly. The editor writes that choice back, so the
+  // two sides never drift. Export frame rate and size stay with the take.
   function exportQualityFor(captureQuality) {
     switch (String(captureQuality)) {
     case "very_low":

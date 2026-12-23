@@ -196,22 +196,28 @@ recorder. Unset keys fall back to the panel defaults above.
 
 | Key | Panel row | Editor control |
 | --- | --- | --- |
-| `fps` | Recording → Frame rate | Export → Frame rate |
+| `fps` | — | Export → Frame rate |
 | `quality` | — | — |
 | `exportQuality` | — | Export → Quality |
-| `resolution` | Recording → Resolution | Export → Resolution |
+| `resolution` | — | Export → Resolution |
 | `openEditor` | Recording → Open editor after saving | — |
 | `cursor` | — | Cursor → Show cursor |
 
-Fresh installs default to 60 fps and a 1080p cap (`resolution`: `1920x1080`).
-A stored `fps` or `resolution` is kept, including `0x0` (Native) and 120 fps; an
-older file still on the previous untouched `0x0` default moves to 1080p once.
+`fps` and `resolution` are capture settings and have no panel row. Fresh
+installs default to 60 fps and a 1080p cap (`resolution`: `1920x1080`); change
+raw capture with `reel config set fps 120` or
+`reel config set resolution 0x0` (Native). A stored `fps` or `resolution` is
+kept, including `0x0` (Native) and 120 fps; an older file still on the previous
+untouched `0x0` default moves to 1080p once. The replay buffer follows the same
+capture frame rate and resolution cap.
 
 The recorder freezes `fps`, `quality`, `resolution`, and `exportQuality` into
 the take's `capture.json` (and into the recorder-written `project.json` for a
-manual-zoom take). The editor starts a new project from those values; changing
-the export frame rate, size, or quality writes the same keys back, so the next
-take and the panel show the last choice.
+manual-zoom take). The editor starts a new project from those values. Changing
+the export frame rate or size stays in that take's `project.json`; only the
+export quality preset (`exportQuality`) is written back to `reel.json`, so a
+small share export never lowers what the next take captures. The export dialog
+offers only sizes and frame rates the take can actually provide (no upscaling).
 
 The old `~/.config/reel/settings.json`, `~/.config/omareel/settings.json`, and
 `~/.config/omarecord/settings.json` are migration sources only. The recorder
@@ -327,16 +333,16 @@ editor, where they are saved to that bundle's `project.json`. Older bundles
 without the raw flag still start from the shared cursor and keystroke values
 in `reel.json`, with the click ring **Circle** by default.
 
-All capture keys are panel/Go-recorder settings: desktop audio, microphone,
-webcam, countdown, frame rate, resolution, replay,
-recordings folder, filename prefix, and whether the editor opens after a save.
-Capture quality stays at Very high and is changed with `reel config set quality`,
-not a panel row.
-The recorder also
-freezes the take's **export quality** into `capture.json`, and the editor
-starts its export dialog from it. The dialog's frame rate, size, and quality
-write the same `fps`, `resolution`, and `exportQuality` keys back, so the next
-take and the panel show the last choice.
+All capture keys are Go-recorder settings: desktop audio, microphone, webcam,
+countdown, frame rate, resolution, replay, recordings folder, filename prefix,
+and whether the editor opens after a save. Frame rate, resolution, and capture
+quality are not panel rows: they stay at 60 fps, a 1080p cap, and Very high by
+default and are changed with `reel config set fps`, `reel config set resolution`,
+and `reel config set quality`.
+The recorder also freezes the take's **export quality** into `capture.json`, and
+the editor starts its export dialog from it. Changing the dialog's frame rate or
+size stays in that take's `project.json`; only the export quality writes
+`exportQuality` back to `reel.json` for the next take.
 
 ## Click zooms
 
@@ -473,8 +479,9 @@ A take is written by the encoder to a hidden capture name inside its bundle,
 then finished: the countdown is trimmed, the audio is normalized, and the bundle
 publishes `screen.mp4`, `capture.json`, `input.jsonl`, the camera track, and the
 thumbnail.
-`capture.json` also freezes the capture level, the shared resolution, and the
-export preset the take was recorded with, so the editor starts from them later.
+`capture.json` also freezes the capture frame rate, the resolution cap, the
+capture level, and the export preset the take was recorded with, so the editor
+starts from them later.
 The bundle appears in history only when that pass succeeds. The editor owns the
 camera path, cursor, click ring, framing, and export; the save pass does not
 render them and never replaces `screen.mp4`.
