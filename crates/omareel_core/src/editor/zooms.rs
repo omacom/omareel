@@ -218,10 +218,8 @@ impl Document {
     }
 
     /// `moveSelectedZooms(anchorId, sourceStart)`: moves the selection (made the anchor alone if
-    /// it was not in it) by as much as takes the start of the anchor's block on the timeline to
-    /// `source_start`, as far as the recording and the unselected zooms allow. The block starts
-    /// later than the zoom when a cut hides the zoom's start. No movement is success without an
-    /// undo step.
+    /// it was not in it) so the anchor starts at `source_start`, as far as the recording and the
+    /// unselected zooms allow. No movement is success without an undo step.
     pub fn move_selected_zooms(&mut self, anchor_id: &str, source_start: f64) -> bool {
         let anchor = self.zoom_index(anchor_id);
         if anchor < 0 {
@@ -232,16 +230,7 @@ impl Document {
         }
         let selected: HashSet<&str> = self.selected_zoom_ids.iter().map(String::as_str).collect();
         let duration = self.recording.source_duration;
-        let zoom = &self.project.zooms[anchor as usize];
-        let shown = self.source_range_to_output(zoom.start, zoom.end).0;
-        let requested = if shown < 0.0 {
-            source_start - zoom.start
-        } else if (self.source_to_output(source_start, -1) - shown).abs() < 1e-9 {
-            // Let go where it was. At a cut, `source_start` may be the other side's time.
-            0.0
-        } else {
-            source_start - self.output_to_source(shown)
-        };
+        let requested = source_start - self.project.zooms[anchor as usize].start;
         let mut minimum = -duration;
         let mut maximum = duration;
         for zoom in &self.project.zooms {

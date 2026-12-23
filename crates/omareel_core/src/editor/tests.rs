@@ -284,40 +284,6 @@ fn zoom_track_drag_moves_the_selection_as_one_edit() {
 }
 
 #[test]
-fn zoom_track_click_leaves_a_partly_cut_zoom_in_place() {
-    let world = World::new("editor-zoom-click-cut");
-    let mut qt = world.open(&world.bundle("editor.omareel"));
-    qt.remove_all_zooms();
-    let id = qt.run(|d| d.add_zoom_at(0.2, 1.0));
-    // Recording 0-0.1 and 0.6-2: the zoom at 0.2-1.2 shows from the cut at 0.1 on.
-    qt.seek(0.6);
-    assert!(qt.run(Document::split_at_playhead));
-    let first = qt.clip_id(0);
-    assert!(qt.run(|d| d.trim_clip(&first, 0.0, 0.1)));
-    let block = qt.document.source_range_to_output(0.2, 1.2).0;
-    assert!((block - 0.1).abs() < 1e-9);
-    let steps = qt.undo_steps();
-    let release = |qt: &mut Qt, source_start: f64| {
-        qt.run(|d| d.begin_coalesced_edit("move-selection"));
-        assert!(qt.run(|d| d.move_selected_zooms(&id, source_start)));
-        qt.run(Document::end_coalesced_edit);
-    };
-    // ZoomTrack's release gives the recording time at the block's left edge, moved or not; the
-    // edge lies on the cut, so rounding can give either side's time.
-    for source_start in [qt.document.output_to_source(block), 0.1] {
-        release(&mut qt, source_start);
-        assert!(fuzzy(number(&qt.zoom(&id), "start"), 0.2));
-        assert_eq!(qt.undo_steps(), steps);
-    }
-    // Dragged on by 0.3 s, the zoom moves by that much.
-    let dropped = qt.document.output_to_source(block + 0.3);
-    release(&mut qt, dropped);
-    assert!(fuzzy(number(&qt.zoom(&id), "start"), 0.5));
-    assert!(fuzzy(number(&qt.zoom(&id), "end"), 1.5));
-    assert_eq!(qt.undo_steps(), steps + 1);
-}
-
-#[test]
 fn real_timeline_block_bodies_drag() {
     let world = World::new("editor-block-drag");
     let mut qt = world.open(&world.bundle("editor.omareel"));

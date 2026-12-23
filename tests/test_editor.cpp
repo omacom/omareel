@@ -213,16 +213,31 @@ private slots:
                      .value(QStringLiteral("stops")).toList(), expectedStops(3));
     }
 
+    void zoomTrackDragUsesTrackCoordinates_data()
+    {
+        QTest::addColumn<bool>("cut");
+        QTest::newRow("uncut") << false;
+        QTest::newRow("start-in-cut") << true;
+    }
+
     void zoomTrackDragUsesTrackCoordinates()
     {
-        QFile::remove(QDir(m_bundle).filePath(QStringLiteral("project.json")));
+        QFETCH(bool, cut);
+        const QString id = QStringLiteral("zoom-under-test");
+        const double originalStart = 0.2;
+        const double originalEnd = 1.2;
+        auto project = ProjectJson::defaults(QStringLiteral("editor"), 2.0);
+        if (cut)
+            project.insert("clips", QJsonArray{ProjectJson::clip("c1", 0.0, 0.1), ProjectJson::clip("c2", 0.6, 2.0)});
+        project.insert("zooms", QJsonArray{QJsonObject{{"id", id}, {"start", originalStart}, {"end", originalEnd}}});
+        QString error;
+        QVERIFY2(ProjectJson::save(project, QDir(m_bundle).filePath(QStringLiteral("project.json")), &error),
+                 qPrintable(error));
+
         Editor editor(m_bundle);
         QVERIFY(editor.isValid());
-        while (!editor.zooms().isEmpty())
-            QVERIFY(editor.removeZoom(editor.zooms().first().toMap().value(QStringLiteral("id")).toString()));
-        const QString id = editor.addZoomAt(0.1, 1.0);
-        QVERIFY(!id.isEmpty());
-        const double originalStart = editor.zooms().first().toMap().value(QStringLiteral("start")).toDouble();
+        const double outputStart = editor.sourceRangeToOutput(originalStart, originalEnd).x();
+        QCOMPARE(outputStart, cut ? 0.1 : originalStart);
 
         Theme theme;
         QQmlEngine engine;
@@ -253,15 +268,25 @@ private slots:
         auto *body = findItem(window->contentItem());
         QTRY_VERIFY(body);
         const QPoint start = body->mapToScene(QPointF(body->width() / 2, body->height() / 2)).toPoint();
-        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
-        QTest::mouseMove(window, start + QPoint(80, 0), 20);
-        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, start + QPoint(80, 0));
+        const auto zoomTime = [&](const char *key) {
+            return editor.zooms().first().toMap().value(QLatin1String(key)).toDouble();
+        };
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, start);
+        QCOMPARE(editor.selectedZoomId(), id);
+        QCOMPARE(zoomTime("start"), originalStart);
+        QCOMPARE(zoomTime("end"), originalEnd);
+        QVERIFY(!editor.canUndo());
 
-        QVariantMap moved;
-        for (const QVariant &entry : editor.zooms())
-            if (entry.toMap().value(QStringLiteral("id")).toString() == id) moved = entry.toMap();
-        QVERIFY(!moved.isEmpty());
-        QVERIFY(qAbs(moved.value(QStringLiteral("start")).toDouble() - (originalStart + 0.4)) < 0.06);
+        const QPoint drop = start + QPoint(60, 0);
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+        QTest::mouseMove(window, drop, 20);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, drop);
+        QCOMPARE(editor.sourceRangeToOutput(zoomTime("start"), zoomTime("end")).x(), outputStart + 0.3);
+        QVERIFY(editor.canUndo());
+        editor.undo();
+        QCOMPARE(zoomTime("start"), originalStart);
+        QCOMPARE(zoomTime("end"), originalEnd);
+        QVERIFY(!editor.canUndo());
     }
 
     void realTimelineBlockBodiesDrag()

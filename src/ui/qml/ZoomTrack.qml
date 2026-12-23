@@ -156,16 +156,16 @@ Item {
                     editor.traceInput(objectName, "move", mouse.x, mouse.y)
                     const trackX = mapToItem(root, mouse.x, mouse.y).x
                     const nextX = Math.max(0, Math.min(editor.duration * root.pixelsPerSecond - zoomBlock.width,
-                        pressBlockX + trackX - pressTrackX))
+                        pressBlockX + (trackX - pressTrackX)))
                     zoomBlock.gestureX = nextX
                 } }
                 onReleased: mouse => {
                     const facade = editor
                     facade.traceInput(objectName, "release", mouse.x, mouse.y)
-                    const nextStart = facade.outputToSource(
-                        zoomBlock.gestureX / root.pixelsPerSecond)
+                    const dropX = zoomBlock.gestureX
                     zoomBlock.gestureActive = false
-                    facade.moveSelectedZooms(modelData.id, nextStart)
+                    if (dropX !== pressBlockX)
+                        facade.moveSelectedZooms(modelData.id, facade.outputToSource(dropX / root.pixelsPerSecond))
                     facade.endCoalescedEdit()
                 }
                 onCanceled: {
