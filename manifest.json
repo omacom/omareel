@@ -58,7 +58,7 @@
       "replaySeconds": 30,
       "replayStorage": "ram",
       "replayFps": 0,
-      "openEditor": false
+      "openEditor": true
     },
     "schema": [
       {
@@ -226,7 +226,7 @@
         "key": "openEditor",
         "type": "boolean",
         "label": "Open editor after saving",
-        "defaultValue": false,
+        "defaultValue": true,
         "description": "Open a finished take in the editor once it is saved."
       },
       {

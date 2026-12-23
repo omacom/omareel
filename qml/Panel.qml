@@ -381,7 +381,7 @@ Panel {
     "notifications": "off",
     "manualZoom": "on",
     "cursor": "on",
-    "openEditor": "off",
+    "openEditor": "on",
     "outputDir": "",
     "webcamDevice": "",
     "replayBuffer": "off",

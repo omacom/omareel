@@ -19,7 +19,7 @@ const maxConfigBytes = 256 * 1024
 // CurrentSettingsDefaultsVersion is bumped when a default changes, so an old
 // settings file can move values that still equal the old default without
 // overriding a choice the user made.
-const CurrentSettingsDefaultsVersion = 3
+const CurrentSettingsDefaultsVersion = 4
 
 // DefaultResolution is the capture and export cap a fresh install starts from.
 const DefaultResolution = "1920x1080"
@@ -94,7 +94,7 @@ func DefaultSettings() Settings {
 		WebcamHeight:    1080,
 		WebcamShape:     "round",
 		WebcamRadius:    16,
-		OpenEditor:      false,
+		OpenEditor:      true,
 		Countdown:       0,
 		FPS:             60,
 		DefaultsVersion: CurrentSettingsDefaultsVersion,
@@ -324,6 +324,11 @@ func (s *Settings) decode(data []byte) error {
 	// previous default.
 	if storedVersion < 3 && s.CursorHideIdleMs == 1500 {
 		s.CursorHideIdleMs = -1
+	}
+	// Version 4 opens the editor after a take. Off was the old default, so an
+	// untouched file moves. A choice made since carries defaultsVersion 4.
+	if storedVersion < 4 && !s.OpenEditor {
+		s.OpenEditor = true
 	}
 	s.DefaultsVersion = CurrentSettingsDefaultsVersion
 	s.Extra = platform.UnknownFields(data, Settings{})

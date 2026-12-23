@@ -519,8 +519,8 @@ capture, manual zooms, and cursor. By default the save pass publishes the bundle
 only: the panel shows a take that has no rendered video yet as **Not rendered**;
 activating any take opens it in the editor, where exporting renders and publishes
 the MP4, and a rendered take offers **Play video** in its take menu.
-When **Open editor after saving** is on, the editor opens as soon as the bundle
-is saved. `render.json` in an older bundle records a video a previous version
+**Open editor after saving** is on by default, so the editor opens as soon as
+the bundle is saved. Turn it off to leave the take in history. `render.json` in an older bundle records a video a previous version
 rendered automatically, so `reel play <take>` plays the rendered video (or the raw capture
 before one exists); `reel edit <bundle>` opens it in the editor; `reel edit` with no bundle opens the empty editor window. Without the
 editor package the bundle is still saved, and `reel play` plays its raw capture. Keyboard events use the

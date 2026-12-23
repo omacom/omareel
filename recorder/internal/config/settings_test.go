@@ -449,6 +449,34 @@ func TestClearOutputDirIfKeepsConcurrentSettingsChanges(t *testing.T) {
 	})
 }
 
+func TestOpenEditorIsOnByDefaultAndMigratesTheOldOff(t *testing.T) {
+	if !DefaultSettings().OpenEditor {
+		t.Fatal("openEditor default = false, want true")
+	}
+	cases := []struct {
+		name string
+		body string
+		want bool
+	}{
+		{"missing key is on", `{}`, true},
+		{"old off moves to on", `{"openEditor":false}`, true},
+		{"version 3 off moves to on", `{"defaultsVersion":3,"openEditor":false}`, true},
+		{"version 3 on stays", `{"defaultsVersion":3,"openEditor":true}`, true},
+		{"explicit off after the new default stays", `{"defaultsVersion":4,"openEditor":false}`, false},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			paths := platform.ForTest(t.TempDir())
+			if err := os.WriteFile(paths.Config, []byte(test.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if got := LoadSettings(paths).OpenEditor; got != test.want {
+				t.Fatalf("openEditor = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
 func TestDefaultSettingsAre1080p60(t *testing.T) {
 	settings := DefaultSettings()
 	if settings.FPS != 60 {
