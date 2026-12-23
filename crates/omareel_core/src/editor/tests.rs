@@ -630,6 +630,30 @@ fn zoom_rubber_band_selects_and_deletes_two() {
 }
 
 #[test]
+fn zoom_rubber_band_selects_partly_cut_zooms() {
+    let world = World::new("editor-band-cut");
+    let mut qt = world.open(&world.bundle("editor.omareel"));
+    qt.remove_all_zooms();
+    let id = qt.run(|d| d.add_zoom_at(0.4, 1.0));
+    let clip = qt.clip_id(0);
+    // Each trim cuts one end of the zoom at 0.4-1.4; its block still shows the rest.
+    for (new_in, new_out, block) in [(0.8, 2.0, (0.0, 0.6)), (0.0, 1.0, (0.4, 1.0))] {
+        assert!(qt.run(|d| d.trim_clip(&clip, new_in, new_out)));
+        let shown = qt.document.source_range_to_output(0.4, 1.4);
+        assert!((shown.0 - block.0).abs() < 1e-9 && (shown.1 - block.1).abs() < 1e-9);
+        qt.run(|d| d.set_selected_zoom_ids(&[]));
+        qt.run(|d| d.select_zooms_in_output_range(0.45, 0.55));
+        assert_eq!(qt.document.selected_zoom_ids(), std::slice::from_ref(&id));
+    }
+    // Off the block, or with the zoom cut away entirely, there is nothing to select.
+    qt.run(|d| d.select_zooms_in_output_range(0.1, 0.3));
+    assert!(qt.document.selected_zoom_ids().is_empty());
+    assert!(qt.run(|d| d.trim_clip(&clip, 1.5, 2.0)));
+    qt.run(|d| d.select_zooms_in_output_range(0.0, 0.5));
+    assert!(qt.document.selected_zoom_ids().is_empty());
+}
+
+#[test]
 fn double_click_on_open_zoom_track_adds_zoom() {
     let world = World::new("editor-dclick");
     let mut qt = world.open(&world.bundle("editor.omareel"));
