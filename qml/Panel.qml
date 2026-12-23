@@ -531,6 +531,7 @@ Panel {
   }
 
   readonly property var recordingSettingRows: [
+    { key: "renderAfterTake", label: "Render after take", glyph: "󰐊" },
     { key: "desktopAudio", label: "Desktop audio", glyph: "󰕾", section: "Audio" },
     { key: "microphoneAudio", label: "Microphone", glyph: "󰍬" },
     { key: "fps", label: "Frame rate", glyph: "󰈰", section: "Video" },
@@ -544,8 +545,7 @@ Panel {
     { key: "replayLength", label: "Buffer length", glyph: "󰔛" },
     { key: "inputDevices", label: "Input devices", glyph: "󰍰", section: "Devices", kind: "page" },
     { key: "notifications", label: "Saved notification", glyph: "󰂚", section: "Saving" },
-    { key: "openEditor", label: "Open editor after saving", glyph: "󰆐" },
-    { key: "renderAfterTake", label: "Render after take", glyph: "󰐊" }
+    { key: "openEditor", label: "Open editor after saving", glyph: "󰆐" }
   ]
   readonly property var settingsTabs: [
     { id: "recording", label: "Recording", rows: root.recordingSettingRows }
