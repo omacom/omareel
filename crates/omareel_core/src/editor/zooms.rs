@@ -198,8 +198,8 @@ impl Document {
         self.emit(Effect::SelectionChanged);
     }
 
-    /// `selectZoomsInOutputRange(start, end)`: every zoom whose output span (both ends still
-    /// shown) touches the range.
+    /// `selectZoomsInOutputRange(start, end)`: every zoom whose block on the timeline (the
+    /// part of it that survives the cuts) touches the range.
     pub fn select_zooms_in_output_range(&mut self, output_start: f64, output_end: f64) {
         let (output_start, output_end) =
             if output_start > output_end { (output_end, output_start) } else { (output_start, output_end) };
@@ -208,9 +208,8 @@ impl Document {
             .zooms
             .iter()
             .filter(|zoom| {
-                let start = self.source_to_output(zoom.start, -1);
-                let end = self.source_to_output(zoom.end, -1);
-                start >= 0.0 && end >= 0.0 && end >= output_start && start <= output_end
+                let (start, end) = self.source_range_to_output(zoom.start, zoom.end);
+                start >= 0.0 && end >= output_start && start <= output_end
             })
             .map(|zoom| zoom.id.clone())
             .collect();
