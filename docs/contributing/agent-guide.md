@@ -159,7 +159,7 @@ preview.png              marketplace preview (shows the panel only)
 
 1. **Theme is the brand.** Use `Commons.Color.*`, `Style.*`, and `Util.alpha()`. Never add a private palette or hardcoded UI colors.
 2. **Fixed frame, moving content.** The primary actions, settings tabs, and footer never scroll; only the page body scrolls.
-3. **Panel, manifest, and engine stay in sync.** Every new setting requires a `manifest.json` schema entry, a `qml/Panel.qml` row, and engine support in the same change. Never render a UI row the engine cannot honor.
+3. **Panel, manifest, and engine stay in sync.** A new panel row needs a `manifest.json` schema entry and engine support in the same change. Never render a UI row the engine cannot honor. Capture quality and show-cursor stay engine settings without panel rows.
 4. **Pointer behavior is sacred.** The pointer stays visible while recording, and the saved `screen.mp4` is cursor-free: Reel's Hyprland capture plugin keeps the software cursor out of the captured buffers, and the CPU/portal fallback hides it for the whole take. The editor draws the synthetic pointer. Auto zoom, the click ring, and cursor appearance are editor concerns. Manual zoom stays live on screen, but the capture stays at 1× and the recorder writes the intervals as editable manual zooms in `project.json`; the editor applies them and draws the synthetic cursor for the whole take. Older baked takes keep their zoom in `screen.mp4` and the editor shows those intervals read-only.
 5. **Zero new heavy dependencies.** Keep the engine static and self-contained. Do not add a large dependency or external runtime dependency without asking first.
 6. **No symlinks anywhere.** `omarchy plugin validate .` rejects symlinks inside the plugin tree.

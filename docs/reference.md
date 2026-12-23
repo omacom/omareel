@@ -197,11 +197,11 @@ recorder. Unset keys fall back to the panel defaults above.
 | Key | Panel row | Editor control |
 | --- | --- | --- |
 | `fps` | Recording → Frame rate | Export → Frame rate |
-| `quality` | Recording → Capture quality | — |
+| `quality` | — | — |
 | `exportQuality` | — | Export → Quality |
 | `resolution` | Recording → Resolution | Export → Resolution |
 | `openEditor` | Recording → Open editor after saving | — |
-| `cursor` | Recording → Record cursor | Cursor → Show cursor |
+| `cursor` | — | Cursor → Show cursor |
 
 Fresh installs default to 60 fps and a 1080p cap (`resolution`: `1920x1080`).
 A stored `fps` or `resolution` is kept, including `0x0` (Native) and 120 fps; an
@@ -279,12 +279,10 @@ audio—are shared with normal takes. The buffer encodes in CBR so its memory us
 stays predictable; the quality preset maps to 4–30 Mbps, deliberately lighter
 than a take's QP encode because the buffer runs continuously.
 
-The pointer's visibility is shared by the panel's **Recording → Record cursor**
-switch and the editor's **Cursor → Show cursor** switch (`cursor`). Normal takes
-are cursor-free: the recorder keeps pointer telemetry, and the editor draws the
-synthetic pointer over the take unless the switch is off. Both sides write
-`reel.json`; the panel reads it when it opens, so a change made in the editor
-shows there, and a new project starts from the value the panel wrote. The
+The pointer's visibility is the editor's **Cursor → Show cursor** switch
+(`cursor`). The panel has no cursor row: every take is captured without a
+pointer, and the editor draws the synthetic pointer unless that switch is off.
+The editor writes `reel.json`, and a panel-started take uses that value. The
 synthetic pointer is also hidden over any stretch where a client or
 `cursor:invisible` hid the pointer (for example in a game), and for a bundle
 with no pointer events at all.
@@ -319,8 +317,7 @@ per take in the editor and are not rendered from the last take's choices.
 | `cursorRotateOnXMovementRatio` | Cursor → Advanced → Movement rotation | How much horizontal movement rotates the pointer, 0–2× |
 
 The pointer's appearance, click, and keystroke rows live only in the editor. The
-panel's **Recording → Effects** section keeps **Manual zoom** and the shared
-**Record cursor** switch; the editor's **Cursor** panel owns the **Effect**
+panel's **Recording → Effects** section keeps **Manual zoom**; the editor's **Cursor** panel owns **Show cursor** and the **Effect**
 choice (`None` or `Circle`), click sound, and ring colour in `project.json`, and
 its **Keystrokes** panel owns the shortcut pills, including the show switch,
 position, size, hold, and the raw spring keys (or `reel config set`). A new
@@ -331,8 +328,10 @@ without the raw flag still start from the shared cursor and keystroke values
 in `reel.json`, with the click ring **Circle** by default.
 
 All capture keys are panel/Go-recorder settings: desktop audio, microphone,
-webcam, countdown, frame rate, capture quality, codec, resolution, replay,
+webcam, countdown, frame rate, resolution, replay,
 recordings folder, filename prefix, and whether the editor opens after a save.
+Capture quality stays at Very high and is changed with `reel config set quality`,
+not a panel row.
 The recorder also
 freezes the take's **export quality** into `capture.json`, and the editor
 starts its export dialog from it. The dialog's frame rate, size, and quality

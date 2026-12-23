@@ -133,20 +133,6 @@
         "defaultValue": 60
       },
       {
-        "key": "quality",
-        "type": "enum",
-        "label": "Quality",
-        "options": [
-          "very_low",
-          "low",
-          "medium",
-          "high",
-          "very_high",
-          "ultra"
-        ],
-        "defaultValue": "very_high"
-      },
-      {
         "key": "codec",
         "type": "enum",
         "label": "Video codec",
@@ -228,13 +214,6 @@
         "label": "Open editor after saving",
         "defaultValue": true,
         "description": "Open a finished take in the editor once it is saved."
-      },
-      {
-        "key": "cursor",
-        "type": "boolean",
-        "label": "Record cursor",
-        "defaultValue": true,
-        "description": "Draw the pointer over the take. Shared with the editor's Show cursor switch."
       },
       {
         "key": "cursorSize",
