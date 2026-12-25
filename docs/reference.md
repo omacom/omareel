@@ -533,11 +533,16 @@ format repeats), and a meta line showing **Not rendered** until exports exist,
 otherwise duration, size, and relative time. Rendering stays attached to
 that row instead of adding another History row. Activating the bundle opens it
 in the editor, where exporting publishes MP4 or GIF files; its menu's **Play
-video** plays the saved render, **Edit** opens the bundle, **Rename** renames the
-bundle and its rendered outputs together, and **Delete** trashes both. Drag and
-copy path act on the primary rendered file when one exists, otherwise the
-bundle. `reel recent --json` still carries the outputs in each bundle's
-`renders` array and their `bundlePath` points back to the source bundle.
+video** plays the saved render, **Edit** opens the bundle, **Share** (or `u`)
+sends the rendered video directly to LocalSend through `omarchy share file`,
+**Rename** renames the bundle and its rendered outputs together, and **Delete**
+trashes both. **Share** and drag are available once a render exists; an
+unrendered bundle shows a toast asking for a render first instead of sending the
+raw capture. Copy path copies the primary rendered file, or the bundle path
+when unrendered. Drag and drop also yield the panel across monitors and empty
+its input mask so the drop reaches the target window. `reel recent --json`
+still carries the outputs in each bundle's `renders` array and their
+`bundlePath` points back to the source bundle.
 **Open editor after saving** is on by default, so the editor opens as soon as
 the bundle is saved. Turn it off to leave the take in history. `render.json` in an older bundle records a video a previous version
 rendered automatically, so `reel play <take>` plays the rendered video (or the raw capture

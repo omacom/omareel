@@ -192,6 +192,31 @@ TestCase {
     compare(Model.primaryRender({}), "")
   }
 
+  function test_takeFileRequiresARenderForBundles() {
+    compare(Model.takeFile({
+      path: "/videos/a.reel", bundle: true, video: "",
+      renders: [{ path: "/videos/a.mp4" }]
+    }), "/videos/a.mp4")
+    compare(Model.takeFile({
+      path: "/videos/a.reel", bundle: true, video: "",
+      renders: { length: 1, 0: { path: "/videos/a.gif" } }
+    }), "/videos/a.gif")
+    compare(Model.takeFile({
+      path: "/videos/a.reel", bundle: true, video: "", renders: []
+    }), "")
+    compare(Model.takeFile({ path: "/videos/old.mp4", video: "/videos/old.mp4" }),
+      "/videos/old.mp4")
+    compare(Model.takeFile({ path: "/videos/old.gif" }), "/videos/old.gif")
+    compare(Model.takeFile({}), "")
+  }
+
+  function test_shareCommandTargetsLocalSend() {
+    compare(Model.shareCommand("/videos/a.mp4"),
+      ["omarchy", "share", "file", "/videos/a.mp4"])
+    compare(Model.shareCommand(""), [])
+    compare(Model.shareCommand(null), [])
+  }
+
   function test_renderFormatsAreUniqueAndKnown() {
     compare(Model.renderFormats({
       renders: [

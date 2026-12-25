@@ -698,6 +698,8 @@ Panel {
     if (root.historyRowHasVideo(root.takeMenuRow))
       items.push({ key: "play", label: "Play video", glyph: "󰐊", shortcut: "v" })
     items.push({ key: "edit", label: "Edit take", glyph: "󰆐", shortcut: "e" })
+    if (root.historyRowHasVideo(root.takeMenuRow))
+      items.push({ key: "share", label: "Share", glyph: "󰒗", shortcut: "u" })
     items.push({ key: "rename", label: "Rename", glyph: "󰏫", shortcut: "n" })
     items.push({
       key: "trash",
@@ -1406,20 +1408,18 @@ Panel {
     root.openVideo(row)
   }
 
-  // The saved video a row plays or carries: a loose file itself, or the
-  // primary rendered output attached to a bundle. Empty for an unrendered
+  // The saved video a row plays, shares, or carries: a loose file itself, or
+  // the primary rendered output attached to a bundle. Empty for an unrendered
   // bundle.
   function historyRowVideo(row) {
-    if (!row) return ""
-    if (String(row.video || "") !== "") return String(row.video)
-    if (row.bundle === true) return Model.primaryRender(row)
-    return ""
+    return Model.takeFile(row)
   }
 
   function historyRowHasVideo(row) {
     return root.historyRowVideo(row) !== ""
   }
 
+  // Copy path prefers the rendered video and falls back to the bundle itself.
   function historyRowFile(row) {
     return root.historyRowVideo(row) || String(row && row.path || "")
   }
@@ -1470,6 +1470,25 @@ Panel {
     if (!path) return
     Quickshell.execDetached(["wl-copy", String(path)])
     root.setNotice("Path copied.")
+  }
+
+  // Share the selected take's video directly with LocalSend through Omarchy's
+  // share helper. It uses systemd-run so the transfer is detached from the panel.
+  function share(row) {
+    if (!row || !row.path) return
+    if (!root.historyRowHasVideo(row)) {
+      root.setNotice("Render the take in the editor before sharing.", true)
+      return
+    }
+    if (shareProc.running) {
+      root.setNotice("Still sharing the previous take.")
+      return
+    }
+    var command = Model.shareCommand(root.historyRowVideo(row))
+    if (command.length === 0) return
+    shareProc.command = command
+    shareProc.running = true
+    root.setNotice("Sharing " + Model.takeTitle(row) + " with LocalSend…")
   }
 
   // ---------- take actions menu ------------------------------------------
@@ -1572,6 +1591,11 @@ Panel {
     if (item && typeof item.openRename === "function") item.openRename()
   }
 
+  function shareSelected() {
+    var row = root.selectedTake()
+    if (row) root.share(row)
+  }
+
   function moveTakeMenu(dx, dy) {
     if (!root.takeMenuOpen) return
     if (dy === 0) return
@@ -1590,6 +1614,9 @@ Panel {
     } else if (key === "edit") {
       root.closeTakeMenu()
       root.openEditor(row)
+    } else if (key === "share") {
+      root.closeTakeMenu()
+      root.share(row)
     } else if (key === "rename") {
       root.beginRename(row)
     } else if (key === "trash") {
@@ -1973,6 +2000,11 @@ Panel {
         root.closeTakeMenu()
         if (menuRow) root.openEditor(menuRow)
       }
+      else if (menuKey === "u" && root.takeMenuRow) {
+        var shareRow = root.takeMenuRow
+        root.closeTakeMenu()
+        root.share(shareRow)
+      }
       else if (menuKey === "n" && root.takeMenuRow) root.beginRename(root.takeMenuRow)
       else if (menuKey === "v" && root.takeMenuRow) {
         var playRow = root.takeMenuRow
@@ -2003,6 +2035,7 @@ Panel {
     else if (key === "d") root.discard()
     else if (key === "o") root.openFolder()
     else if (key === "e") root.editSelected()
+    else if (key === "u") root.shareSelected()
     else if (key === "n") root.renameSelected()
     else if (key === "a") {
       if (keyCatcher
@@ -3838,6 +3871,12 @@ Panel {
       // work while the actions menu is open and survive any other text-key
       // handling. Edit in particular must work when no menu is open and the
       // keyboard cursor has not been painted yet.
+      if (text === "u") {
+        if (root.takeMenuOpen) root.closeTakeMenu()
+        root.shareSelected()
+        event.accepted = true
+        return
+      }
       if (text === "e") {
         if (root.takeMenuOpen) {
           var menuRow = root.takeMenuRow
@@ -4248,8 +4287,17 @@ Panel {
     }
 
     function beginDrag() {
-      if (!take.pressing || take.dragging || !root.opened) return
-      var path = root.historyRowFile(take.row)
+      if (!take.pressing || take.dragging || !root.opened) {
+        root.carryPending = false
+        return
+      }
+      if (!root.historyRowHasVideo(take.row)) {
+        root.carryPending = false
+        take.pressing = false
+        root.setNotice("Render the take in the editor before dragging.", true)
+        return
+      }
+      var path = root.historyRowVideo(take.row)
       if (path === "") {
         root.carryPending = false
         return
@@ -5202,6 +5250,20 @@ Panel {
         return
       }
       root.close()
+    }
+  }
+
+  // Share sends the take's video directly to LocalSend through Omarchy's
+  // systemd-run helper. The command exits once the transfer is queued.
+  Process {
+    id: shareProc
+    running: false
+    stderr: StdioCollector { id: shareErr; waitForEnd: true }
+    onExited: function(code) {
+      var message = String(shareErr.text || "").trim()
+      if (code === 0) root.setNotice("Sharing with LocalSend.")
+      else root.setNotice(message.replace(/^omarchy:\s*/, "")
+        || "Sharing failed. Is LocalSend installed?", true)
     }
   }
 

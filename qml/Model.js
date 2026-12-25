@@ -291,6 +291,17 @@ function primaryRender(row) {
   return renders.length > 0 ? String(object(renders[0]).path || "") : ""
 }
 
+// The shareable video file a take row carries. Rendered output wins; an
+// unrendered bundle has none, so sharing and dragging can ask the user to render
+// it instead of sending the raw capture silently.
+function takeFile(row) {
+  var r = object(row)
+  var video = String(r.video || "")
+  if (video !== "") return video
+  if (r.bundle === true) return primaryRender(r)
+  return String(r.path || "")
+}
+
 // Render format tags carried by a bundle row, in first-seen order. A format
 // repeated by several renders shows its count (`MP4 ×2`). The rendered files
 // stay attached to the row in `renders`; they are not history rows of their
@@ -782,6 +793,13 @@ function playCommand(path) {
   var value = String(path || "")
   if (value === "") return []
   return ["reel", "play", value]
+}
+
+// Share a take's video directly through Omarchy's LocalSend integration.
+function shareCommand(path) {
+  var value = String(path || "")
+  if (value === "") return []
+  return ["omarchy", "share", "file", value]
 }
 
 // `reel webcams --json` answers { "cameras": [ { id, path, label } ] }. `id`

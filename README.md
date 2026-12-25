@@ -16,8 +16,8 @@ recording, paused, saving, and replay-armed states. Click it to open the compact
 panel: the Recording page holds Record/Stop and Pause controls, the capture
 preview, and settings for audio, capture, effects, replay, devices, and
 saving; the History page lists each recording once, with its preview, rendered
-format tags, and actions to play, edit, rename, delete, copy the path, or drag
-the saved video into another app. The panel follows the
+format tags, and actions to play, edit, rename, delete, copy the path, share
+directly with LocalSend, or drag the saved video into another app. The panel follows the
 active Omarchy theme and is designed to be driven from the keyboard.
 
 Recording starts from the panel or `reel start`, using Omarchy's picker for a
@@ -60,6 +60,8 @@ and the replay buffer need the GPU recorder.
 - Camera rotation, horizontal flip, layouts, independent shadow/border styling,
   and 720p/1080p capture.
 - Hardware-accelerated MP4 export with CPU fallback, plus GIF export.
+- Share rendered takes directly through LocalSend, or drag the video into another
+  app or monitor.
 - Self-contained `.reel` project bundles that preserve the source capture,
   telemetry, and editor state. A take saves as the bundle; open it in the
   editor to render and export an MP4.

@@ -643,8 +643,10 @@ earlier takes are written beside a new recording.
 - Overflow button: `PanelActionButton`, glyph `󰇘`, `dim` at rest, accent when
   its menu is open. It is always present but quiet.
 - Cursor accent edge: `2` px, inset `2`, height row minus `12`.
-- Drag: press and move past the platform drag threshold to copy the video file.
-  The payload is `text/uri-list` plus `text/plain`. The panel mask becomes empty
+- Drag: press and move past the platform drag threshold to copy the take's
+  rendered video file. An unrendered bundle does not start a drag; the toast
+  asks for a render first. The payload is `text/uri-list` plus `text/plain`.
+  The panel mask becomes empty
   for the carry so the drop reaches the window below, and the panel yields so
   the shell's click-catchers on other monitors do not take it (Omarchy 4.6+).
   The panel keeps its keyboard focus mode while it yields: Hyprland releases
@@ -697,9 +699,12 @@ The toast is the only notification surface. It floats over the body.
 - Card: theme background, hairline border, radius `Style.cornerRadius`.
 - Depth: two black offset layers, `0.28` and `0.18`, no blur.
 - Row: glyph `20` wide, label `body`, shortcut `caption` secondary.
-- Items: `Edit take` (`e`), `Rename` (`n`), `Delete` (`x`). Delete arms first,
-  then relabels to `Confirm delete` in urgent ink. Export and share live in the
-  editor, not the panel.
+- Items: `Play video` (`v`) and `Share` (`u`) when a rendered video exists,
+  `Edit take` (`e`), `Rename` (`n`), `Delete` (`x`). Delete arms first, then
+  relabels to `Confirm delete` in urgent ink. Share sends the rendered video
+  directly to LocalSend through `omarchy share file`; an unrendered take asks
+  for a render through the toast instead. Export lives in the editor, not the
+  panel.
 - `e` opens the selected take in the editor, with or without the action card
   open, and the newest take when none is selected. Every take is a `.reel`
   bundle, so there is no legacy playback branch.
@@ -800,6 +805,7 @@ Rules:
 | `Ctrl+Scroll`     | Zoom during a take                   |
 | `s`               | Focus the settings rows              |
 | `e`               | Open the selected take (or the newest) in the editor; open the editor empty when there is no take |
+| `u`               | Share the selected take with LocalSend |
 | `a`               | Open the take actions menu           |
 | `x` / `delete`    | Trash the selected take              |
 | `n`               | Rename the selected take             |
