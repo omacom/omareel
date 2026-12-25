@@ -1277,10 +1277,12 @@ Panel {
   // ---------- actions -----------------------------------------------------
 
   function startArgs(target) {
-    // Only panel-owned choices are frozen onto the command line. Capture and
-    // export keys the panel does not edit (fps, quality, codec, resolution,
-    // exportQuality, cursor, outputDir) are left to the engine so it reads the
-    // latest reel.json, including changes made by the editor or `reel config`.
+    // Forward panel and shell-schema choices. Capture and export keys the
+    // panel does not edit (fps, quality, codec, resolution, cursor) are left
+    // to the engine so it reads the latest reel.json, including changes made
+    // by the editor or `reel config`. `exportQuality` and `outputDir` are also
+    // shell schema values with no panel row persisting them, so they must be
+    // forwarded here when changed in the shell settings.
     var args = [
       "reel", "start",
       "--desktop-audio", root.currentValue("desktopAudio"),
@@ -1290,6 +1292,8 @@ Panel {
       "--webcam", root.currentValue("webcam"),
       "--webcam-device", root.valueString("webcamDevice", ""),
       "--countdown", String(root.currentValue("countdown")),
+      "--export-quality", root.currentValue("exportQuality"),
+      "--output-dir", root.valueString("outputDir", ""),
       "--filename-prefix", root.valueString("filenamePrefix", ""),
       "--manual-zoom", root.currentValue("manualZoom"),
       "--open-editor", root.currentValue("openEditor")
