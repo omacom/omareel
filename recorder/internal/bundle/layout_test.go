@@ -151,6 +151,50 @@ func TestLayoutLabelsFollowTheActiveLayout(t *testing.T) {
 	}
 }
 
+func TestResolveBindsBySymParsesTheHyprlandOption(t *testing.T) {
+	if !parseResolveBindsBySym([]byte(`{"option":"input:resolve_binds_by_sym","bool":true,"set":false}`)) {
+		t.Fatal("resolve_binds_by_sym true did not parse")
+	}
+	if parseResolveBindsBySym([]byte(`{"option":"input:resolve_binds_by_sym","bool":false,"set":true}`)) {
+		t.Fatal("resolve_binds_by_sym false parsed as true")
+	}
+	if parseResolveBindsBySym([]byte(`not json`)) {
+		t.Fatal("invalid option JSON parsed as true")
+	}
+}
+
+func TestShortcutSymbolsMatchHyprlandResolution(t *testing.T) {
+	if _, err := exec.LookPath("xkbcli"); err != nil {
+		t.Skip("xkbcli is not installed")
+	}
+	names := KeyboardNames{Name: "kbd", Layout: "us,ru"}
+	active := 1
+	names.ActiveLayout = &active
+	layout, err := newKeyLayout(Keyboards{Main: names})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := &shortcutBinds{byName: map[bindName]bool{{mask: 64, name: "r"}: true}}
+	if !set.allows(layout, 19, 64) {
+		t.Error("the default static translation keymap should still match US R while Russian is active")
+	}
+	layout.resolveBySym = true
+	if set.allows(layout, 19, 64) {
+		t.Error("resolve_binds_by_sym should check the active Russian symbol instead of US R")
+	}
+	layout.activeGroup = 0
+	if !set.allows(layout, 19, 64) {
+		t.Error("resolve_binds_by_sym should match US R when the active group is US")
+	}
+	exclam := &shortcutBinds{byName: map[bindName]bool{{mask: 65, name: "exclam"}: true}}
+	if got := layout.shortcutSymbol(2); got != "1" {
+		t.Errorf("US 1 key symbol = %q, want 1", got)
+	}
+	if exclam.allows(layout, 2, 65) {
+		t.Error("a key-name bind must match the resolved base symbol, not another level")
+	}
+}
+
 func TestCombinedLayoutsAndSwitches(t *testing.T) {
 	if _, err := exec.LookPath("xkbcli"); err != nil {
 		t.Skip("xkbcli is not installed")

@@ -210,6 +210,15 @@ TestCase {
     compare(Model.takeFile({}), "")
   }
 
+  function test_playUsesTheRowsPrimaryRender() {
+    var row = {
+      path: "/videos/a.reel", bundle: true, video: "",
+      renders: [{ path: "/videos/a.gif" }, { path: "/videos/a.mp4" }]
+    }
+    compare(Model.playCommand(Model.takeFile(row)),
+      ["reel", "play", "/videos/a.gif"])
+  }
+
   function test_shareCommandTargetsLocalSend() {
     compare(Model.shareCommand("/videos/a.mp4"),
       ["omarchy", "share", "file", "/videos/a.mp4"])

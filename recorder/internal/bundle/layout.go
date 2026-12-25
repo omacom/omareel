@@ -139,12 +139,30 @@ type compiledKeymap struct {
 // keyLayout is the keyboards' compiled keymaps plus the main keyboard's active
 // layout and Num Lock state.
 type keyLayout struct {
-	mu          sync.RWMutex
-	mainName    string
-	main        *compiledKeymap
-	others      []*compiledKeymap
-	activeGroup int
-	numLock     bool
+	mu           sync.RWMutex
+	mainName     string
+	main         *compiledKeymap
+	others       []*compiledKeymap
+	activeGroup  int
+	numLock      bool
+	resolveBySym bool
+}
+
+// parseResolveBindsBySym reads `hyprctl -j getoption
+// input:resolve_binds_by_sym`. Hyprland's default resolves key names through
+// its static translation keymap; when true it resolves through the event
+// keyboard's active layout instead.
+func parseResolveBindsBySym(data []byte) bool {
+	var option struct {
+		Bool bool `json:"bool"`
+	}
+	return json.Unmarshal(data, &option) == nil && option.Bool
+}
+
+func resolveBindsBySym() bool {
+	output, err := platform.RunStdoutWithin(time.Second,
+		"hyprctl", "-j", "getoption", "input:resolve_binds_by_sym")
+	return err == nil && parseResolveBindsBySym([]byte(output))
 }
 
 // hyprlandKeyLayout reads Hyprland's keyboards and compiles their keymaps. It
@@ -156,6 +174,7 @@ func hyprlandKeyLayout() (*keyLayout, error) {
 		if keyboards, ok := keyboardsFromDevices([]byte(output)); ok {
 			layout, compileErr := newKeyLayout(keyboards)
 			if compileErr == nil {
+				layout.resolveBySym = resolveBindsBySym()
 				return layout, nil
 			}
 			return nil, fmt.Errorf(
@@ -475,29 +494,30 @@ func (l *keyLayout) key(code uint16) (label string, typing bool, modifier string
 	return label, typing, modifier, ok
 }
 
-// symbolNames lists the keysym names the main keyboard's active layout puts
-// on a physical key, across its levels. Hyprland reports key binds by keysym
-// name, so these are matched case-insensitively against those names.
-func (l *keyLayout) symbolNames(code uint16) []string {
+// shortcutSymbol returns the single keysym name Hyprland resolves for a
+// physical key when matching a bind written by key name. By default Hyprland
+// uses its static translation keymap (the first layout group, level 0), even
+// while another group is active. With input:resolve_binds_by_sym it uses the
+// event keyboard's active group, level 0 instead of every level on the main
+// keyboard.
+func (l *keyLayout) shortcutSymbol(code uint16) string {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 	if l.main == nil || l.main.names == nil {
-		return nil
+		return ""
 	}
 	groups := l.main.names[code]
 	if len(groups) == 0 {
-		return nil
+		return ""
 	}
-	group := l.activeGroup
-	if group >= len(groups) || len(groups[group]) == 0 {
-		for _, symbols := range groups {
-			if len(symbols) > 0 {
-				return symbols
-			}
-		}
-		return nil
+	group := 0
+	if l.resolveBySym {
+		group = l.activeGroup
 	}
-	return groups[group]
+	if group < 0 || group >= len(groups) || len(groups[group]) == 0 {
+		return ""
+	}
+	return groups[group][0]
 }
 
 func isKeypadKeysym(keysym uint32) bool {

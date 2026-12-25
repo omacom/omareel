@@ -2,10 +2,12 @@ package history
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/omacom/reel/internal/bundle"
 	"github.com/omacom/reel/internal/platform"
@@ -69,6 +71,67 @@ func TestRecentTakesSkipUntrimmedPartialAndQuarantined(t *testing.T) {
 	state.ClearQuarantine(paths, blocked)
 	if takes := app.recentTakes(10); len(takes) != 2 {
 		t.Fatalf("cleared quarantine did not restore the take: %+v", takes)
+	}
+}
+
+func TestRecentLimitIsAppliedBeforeProbingOrPreviews(t *testing.T) {
+	root := t.TempDir()
+	videos := filepath.Join(root, "Videos")
+	if err := os.MkdirAll(videos, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	paths := platform.ForTest(root)
+	writeTestSettings(t, paths, map[string]any{"outputDir": videos})
+
+	bin := filepath.Join(root, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(root, "ffprobe.log")
+	script := filepath.Join(bin, "ffprobe")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\necho probe >> \"$PROBE_LOG\"\nprintf '1.0\\n'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PROBE_LOG", log)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	for index := 0; index < 6; index++ {
+		dir := filepath.Join(videos, fmt.Sprintf("take-%d.reel", index))
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		screen := filepath.Join(dir, "screen.mp4")
+		if err := os.WriteFile(screen, []byte("screen"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		rendered := filepath.Join(videos, fmt.Sprintf("take-%d.mp4", index))
+		if err := os.WriteFile(rendered, []byte("render"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		stamp := time.Unix(1_700_000_000+int64(index)*60, 0)
+		if err := os.Chtimes(screen, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+		if err := bundle.WriteRender(dir, rendered); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	app := New(paths)
+	takes := app.recentTakes(2)
+	if len(takes) != 2 {
+		t.Fatalf("recentTakes(2) = %d takes, want 2", len(takes))
+	}
+	if filepath.Base(takes[0].path) != "take-5.reel" || filepath.Base(takes[1].path) != "take-4.reel" {
+		t.Fatalf("takes = %s, %s; want newest first", filepath.Base(takes[0].path), filepath.Base(takes[1].path))
+	}
+	body, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	probes := strings.Split(strings.TrimSpace(string(body)), "\n")
+	if len(probes) != 4 {
+		t.Fatalf("ffprobe ran %d times, want 4 (two top takes and their two renders): %q", len(probes), body)
 	}
 }
 

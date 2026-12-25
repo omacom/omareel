@@ -153,6 +153,24 @@ fn cursor_visibility_round_trips_with_the_panel() {
 }
 
 #[test]
+fn saving_idle_hiding_keeps_version_four_and_the_editor_opt_out() {
+    let config = Config::new("idle-version");
+    std::fs::write(
+        config.settings(),
+        r#"{"defaultsVersion":4,"openEditor":false,"cursorHideIdleMs":-1}"#,
+    )
+    .unwrap();
+    let mut project = Project::defaults("demo", 1.0);
+    project.cursor.hide_when_idle_ms = 2500;
+    shared_style::save_paths(&project, &["cursor.hideWhenIdleMs".to_owned()]);
+
+    let saved = read(&config.settings());
+    assert_eq!(saved.value("defaultsVersion").to_int(0), 4);
+    assert!(!saved.value("openEditor").to_bool(true));
+    assert_eq!(saved.value("cursorHideIdleMs").to_int(0), 2500);
+}
+
+#[test]
 fn the_click_effect_stays_in_the_project() {
     let config = Config::new("effect");
     let mut project = Project::defaults("demo", 1.0);

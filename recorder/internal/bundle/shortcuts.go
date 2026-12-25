@@ -40,15 +40,26 @@ type shortcutBinds struct {
 }
 
 func parseShortcutBinds(data []byte) (*shortcutBinds, error) {
+	return parseShortcutBindsWithFallback(data, nil)
+}
+
+// parseShortcutBindsWithFallback reads the JSON binds and, for Lua code binds
+// from Hyprland 0.56 and earlier where `binds -j` prints neither key nor
+// keycode, fills the key from the human `hyprctl binds` listing's displayKey.
+func parseShortcutBindsWithFallback(data, human []byte) (*shortcutBinds, error) {
 	var binds []hyprBind
 	if err := json.Unmarshal(data, &binds); err != nil {
 		return nil, err
+	}
+	fallbackKeys := parseNormalBindKeys(human)
+	if len(fallbackKeys) != len(binds) {
+		fallbackKeys = nil
 	}
 	set := &shortcutBinds{
 		byCode: make(map[bindCode]bool),
 		byName: make(map[bindName]bool),
 	}
-	for _, bind := range binds {
+	for index, bind := range binds {
 		if bind.Mouse || bind.Release || strings.TrimSpace(bind.Submap) != "" {
 			continue
 		}
@@ -58,9 +69,9 @@ func parseShortcutBinds(data []byte) (*shortcutBinds, error) {
 		if strings.TrimSpace(bind.Description) == "" {
 			continue
 		}
-		raw := strings.TrimSpace(bind.Key)
-		if index := strings.LastIndex(raw, " + "); index >= 0 {
-			raw = strings.TrimSpace(raw[index+3:])
+		raw := shortcutBindKey(bind.Key)
+		if raw == "" && bind.Keycode == 0 && index < len(fallbackKeys) {
+			raw = shortcutBindKey(fallbackKeys[index])
 		}
 		if raw == "" && bind.Keycode > 0 {
 			raw = "code:" + strconv.Itoa(bind.Keycode)
@@ -93,6 +104,36 @@ func parseShortcutBinds(data []byte) (*shortcutBinds, error) {
 	return set, nil
 }
 
+// shortcutBindKey is the final key token of a Hyprland bind key or Lua
+// displayKey chord: `SUPER + R` and `SUPER+R` both become `R`, and
+// `SUPER + code:20` becomes `code:20`.
+func shortcutBindKey(raw string) string {
+	value := strings.TrimSpace(raw)
+	if index := strings.LastIndex(value, "+"); index >= 0 {
+		value = strings.TrimSpace(value[index+1:])
+	}
+	return value
+}
+
+// parseNormalBindKeys reads one key field per bind from `hyprctl binds` human
+// output. Its order matches `hyprctl binds -j`, and its key field falls back to
+// the Lua displayKey when the JSON key is empty.
+func parseNormalBindKeys(data []byte) []string {
+	if len(data) == 0 {
+		return nil
+	}
+	var keys []string
+	for _, line := range strings.Split(string(data), "\n") {
+		trimmed := strings.TrimSpace(line)
+		value, ok := strings.CutPrefix(trimmed, "key:")
+		if !ok {
+			continue
+		}
+		keys = append(keys, strings.TrimSpace(value))
+	}
+	return keys
+}
+
 func isKeysymName(value string) bool {
 	if value == "" {
 		return false
@@ -112,7 +153,8 @@ func loadShortcutBinds() (*shortcutBinds, error) {
 	if err != nil {
 		return nil, err
 	}
-	return parseShortcutBinds([]byte(output))
+	human, _ := platform.RunStdoutWithin(time.Second, "hyprctl", "binds")
+	return parseShortcutBindsWithFallback([]byte(output), []byte(human))
 }
 
 func shortcutModifierMask(mods map[string]int) int {
@@ -142,13 +184,9 @@ func (s *shortcutBinds) allows(layout *keyLayout, code uint16, mask int) bool {
 	if layout == nil {
 		return false
 	}
-	for _, name := range layout.symbolNames(code) {
-		if name == "" || strings.EqualFold(name, "NoSymbol") {
-			continue
-		}
-		if s.byName[bindName{mask: mask, name: strings.ToLower(name)}] {
-			return true
-		}
+	name := layout.shortcutSymbol(code)
+	if name == "" || strings.EqualFold(name, "NoSymbol") {
+		return false
 	}
-	return false
+	return s.byName[bindName{mask: mask, name: strings.ToLower(name)}]
 }

@@ -60,6 +60,48 @@ func TestParseShortcutBindsFiltersAndResolvesKeycodes(t *testing.T) {
 	}
 }
 
+func TestLuaCodeBindsReadTheirHumanDisplayChord(t *testing.T) {
+	data := []byte(`[
+		{"mouse": false, "release": false, "non_consuming": false, "modmask": 64, "submap": "", "key": "", "keycode": 0, "description": "Switch to workspace 1"},
+		{"mouse": false, "release": false, "non_consuming": false, "modmask": 12, "submap": "", "key": "", "keycode": 0, "description": "Reel zoom in"},
+		{"mouse": false, "release": false, "non_consuming": false, "modmask": 65, "submap": "", "key": "", "keycode": 0, "description": "Compact chord"}
+	]`)
+	human := []byte("bind\n" +
+		"\tmodmask: 64\n" +
+		"\tsubmap:\n" +
+		"\tkey: SUPER + code:10\n" +
+		"\tkeycode: 0\n" +
+		"\tdescription: Switch to workspace 1\n\n" +
+		"bind\n" +
+		"\tmodmask: 12\n" +
+		"\tsubmap:\n" +
+		"\tkey: CTRL + ALT + code:21\n" +
+		"\tkeycode: 0\n" +
+		"\tdescription: Reel zoom in\n\n" +
+		"bind\n" +
+		"\tmodmask: 65\n" +
+		"\tsubmap:\n" +
+		"\tkey: SUPER+SHIFT+code:12\n" +
+		"\tkeycode: 0\n" +
+		"\tdescription: Compact chord\n")
+	set, err := parseShortcutBindsWithFallback(data, human)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []bindCode{
+		{mask: 64, code: 10 - 8},
+		{mask: 12, code: 21 - 8},
+		{mask: 65, code: 12 - 8},
+	} {
+		if !set.byCode[want] {
+			t.Errorf("missing Lua code bind %+v in %+v", want, set.byCode)
+		}
+	}
+	if len(set.byCode) != 3 || len(set.byName) != 0 {
+		t.Errorf("binds = %+v, want only the three physical code binds", set)
+	}
+}
+
 func TestShortcutBindsMatchActiveLayoutNamesAndPhysicalCodes(t *testing.T) {
 	set := &shortcutBinds{
 		byCode: map[bindCode]bool{{mask: 12, code: 13}: true},

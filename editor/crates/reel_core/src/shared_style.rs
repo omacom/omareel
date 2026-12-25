@@ -237,7 +237,11 @@ fn write_path(root: &mut Object, project: &Project, path: &str) {
             root.insert("cursorHideIdleMs", Value::from(cursor.hide_when_idle_ms));
             // Keep in step with CurrentSettingsDefaultsVersion: choosing a hide
             // delay or Never here is a deliberate choice, not the old default.
-            root.insert("defaultsVersion", Value::from(3));
+            // Never lower a newer document back to version 3; later migrations
+            // (such as openEditor at version 4) must still see their version.
+            if root.value("defaultsVersion").to_int(0) < 3 {
+                root.insert("defaultsVersion", Value::from(3));
+            }
         }
         "cursor.ringColor" => {
             root.insert("cursorRingColor", Value::from(cursor.ring_color.name()));
@@ -349,6 +353,22 @@ mod tests {
         assert_eq!(project.keystrokes.position, "top-right");
         assert_eq!(project.keystrokes.size, 1.5);
         assert_eq!(project.keystrokes.hold_ms, 1200);
+    }
+
+    #[test]
+    fn saving_idle_hiding_never_lowers_a_newer_defaults_version() {
+        let mut project = Project::defaults("demo", 1.0);
+        project.cursor.hide_when_idle_ms = 3000;
+        let mut root = Object::new();
+        root.insert("defaultsVersion", Value::from(4));
+        root.insert("openEditor", Value::from(false));
+        write_path(&mut root, &project, "cursor.hideWhenIdleMs");
+        assert_eq!(root.value("defaultsVersion").to_int(0), 4);
+        assert!(!root.value("openEditor").to_bool(true));
+
+        let mut legacy = Object::new();
+        write_path(&mut legacy, &project, "cursor.hideWhenIdleMs");
+        assert_eq!(legacy.value("defaultsVersion").to_int(0), 3);
     }
 
     #[test]

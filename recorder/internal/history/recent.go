@@ -184,7 +184,13 @@ func (s *Service) recentTakes(limit int) []recentTake {
 		}
 	}
 
-	var takes []recentTake
+	type candidate struct {
+		path    string
+		mtime   int64
+		bundle  bool
+		renders []string
+	}
+	var candidates []candidate
 	seen := map[string]bool{}
 	videos := map[string]bool{}
 	pathKey := func(path string) string {
@@ -200,7 +206,8 @@ func (s *Service) recentTakes(limit int) []recentTake {
 	}
 
 	// Bundles first, so every rendered output can be attached to its source
-	// bundle and never listed again as a loose export.
+	// bundle and never listed again as a loose export. This pass only stats
+	// files; duration probes and previews happen after limit trims the list.
 	for _, entry := range entries {
 		path := filepath.Join(outputDir, entry.Name())
 		info, err := os.Stat(path)
@@ -208,7 +215,8 @@ func (s *Service) recentTakes(limit int) []recentTake {
 			continue
 		}
 		screen := filepath.Join(path, "screen.mp4")
-		if !platform.IsRegularFile(screen) {
+		screenInfo, err := os.Stat(screen)
+		if err != nil || !screenInfo.Mode().IsRegular() {
 			continue
 		}
 		real := pathKey(path)
@@ -220,41 +228,24 @@ func (s *Service) recentTakes(limit int) []recentTake {
 			// The active save job is the history row until it finishes.
 			continue
 		}
-		mtime := info.ModTime().Unix()
-		if screenInfo, statErr := os.Stat(screen); statErr == nil {
-			mtime = screenInfo.ModTime().Unix()
-		}
+		mtime := screenInfo.ModTime().Unix()
 		if mtime < 0 {
 			mtime = 0
 		}
-		preview := ""
-		thumb := filepath.Join(path, "thumb.jpg")
-		if platform.IsRegularFile(thumb) {
-			preview = thumb
-		} else {
-			preview, _ = s.takePreview(screen)
-		}
-		renders := make([]recentTake, 0)
+		renders := make([]string, 0)
 		for _, video := range bundle.RenderedVideos(path, outputDir) {
 			key := pathKey(video)
 			if activeVideos[key] {
 				continue
 			}
 			videos[key] = true
-			renders = append(renders, s.renderedChild(video, path))
+			renders = append(renders, video)
 		}
-		sort.SliceStable(renders, func(i, j int) bool {
-			return renders[i].mtime > renders[j].mtime
-		})
-		takes = append(takes, recentTake{
-			path:     path,
-			preview:  preview,
-			duration: platform.DurationOf(screen),
-			size:     bundleSize(path),
-			mtime:    mtime,
-			exports:  []string{},
-			bundle:   true,
-			renders:  renders,
+		candidates = append(candidates, candidate{
+			path:    path,
+			mtime:   mtime,
+			bundle:  true,
+			renders: renders,
 		})
 	}
 
@@ -283,14 +274,47 @@ func (s *Service) recentTakes(limit int) []recentTake {
 		if mtime < 0 {
 			mtime = 0
 		}
-		takes = append(takes, s.looseTake(path, mtime))
+		candidates = append(candidates, candidate{path: path, mtime: mtime})
 	}
 
-	sort.SliceStable(takes, func(i, j int) bool {
-		return takes[i].mtime > takes[j].mtime
+	sort.SliceStable(candidates, func(i, j int) bool {
+		return candidates[i].mtime > candidates[j].mtime
 	})
-	if len(takes) > limit {
-		takes = takes[:limit]
+	if len(candidates) > limit {
+		candidates = candidates[:limit]
+	}
+
+	takes := make([]recentTake, 0, len(candidates))
+	for _, item := range candidates {
+		if !item.bundle {
+			takes = append(takes, s.looseTake(item.path, item.mtime))
+			continue
+		}
+		screen := filepath.Join(item.path, "screen.mp4")
+		preview := ""
+		thumb := filepath.Join(item.path, "thumb.jpg")
+		if platform.IsRegularFile(thumb) {
+			preview = thumb
+		} else {
+			preview, _ = s.takePreview(screen)
+		}
+		renders := make([]recentTake, 0, len(item.renders))
+		for _, video := range item.renders {
+			renders = append(renders, s.renderedChild(video, item.path))
+		}
+		sort.SliceStable(renders, func(i, j int) bool {
+			return renders[i].mtime > renders[j].mtime
+		})
+		takes = append(takes, recentTake{
+			path:     item.path,
+			preview:  preview,
+			duration: platform.DurationOf(screen),
+			size:     bundleSize(item.path),
+			mtime:    item.mtime,
+			exports:  []string{},
+			bundle:   true,
+			renders:  renders,
+		})
 	}
 	return takes
 }

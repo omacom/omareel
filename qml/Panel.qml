@@ -1277,6 +1277,10 @@ Panel {
   // ---------- actions -----------------------------------------------------
 
   function startArgs(target) {
+    // Only panel-owned choices are frozen onto the command line. Capture and
+    // export keys the panel does not edit (fps, quality, codec, resolution,
+    // exportQuality, cursor, outputDir) are left to the engine so it reads the
+    // latest reel.json, including changes made by the editor or `reel config`.
     var args = [
       "reel", "start",
       "--desktop-audio", root.currentValue("desktopAudio"),
@@ -1286,16 +1290,9 @@ Panel {
       "--webcam", root.currentValue("webcam"),
       "--webcam-device", root.valueString("webcamDevice", ""),
       "--countdown", String(root.currentValue("countdown")),
-      "--fps", String(root.currentValue("fps")),
-      "--quality", root.currentValue("quality"),
-      "--export-quality", root.currentValue("exportQuality"),
-      "--codec", root.currentValue("codec"),
-      "--resolution", root.currentValue("resolution"),
-      "--output-dir", root.valueString("outputDir", ""),
       "--filename-prefix", root.valueString("filenamePrefix", ""),
       "--manual-zoom", root.currentValue("manualZoom"),
-      "--open-editor", root.currentValue("openEditor"),
-      "--cursor", root.currentValue("cursor")
+      "--open-editor", root.currentValue("openEditor")
     ]
     // An explicit target skips the picker. `focused` is resolved by the engine
     // to the current Hyprland monitor at start time.
@@ -1424,12 +1421,13 @@ Panel {
     return root.historyRowVideo(row) || String(row && row.path || "")
   }
 
-  // Play a take's saved video. A bundle plays its rendered output (or raw
-  // capture when unrendered) through `reel play`.
+  // Play a take's saved video. Pass the row's primary rendered file so Play
+  // matches Share, Copy Path, and drag instead of letting `reel play` choose a
+  // different render or sidecar for a bundle.
   function openVideo(row) {
     if (root.renameInFlightPath !== "") return
     if (!row || !root.historyRowHasVideo(row)) return
-    var command = Model.playCommand(row.path)
+    var command = Model.playCommand(root.historyRowVideo(row))
     if (command.length === 0) return
     playProc.command = command
     playProc.running = true
