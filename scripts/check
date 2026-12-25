@@ -1,0 +1,108 @@
+#!/bin/bash
+# The check list CI runs, with a byte-level engine rebuild after it. Run it
+# locally before pushing so there is one definition of green.
+# Every step that needs a tool the host may not have skips with a message; the
+# editor Qt suite also needs a configured build (editor/build or
+# REEL_EDITOR_BUILD_DIR).
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+
+echo "== Reel: format =="
+test -z "$(gofmt -l recorder/cmd recorder/internal)"
+echo "  ok"
+
+echo "== Reel: vet =="
+(cd recorder && go vet ./...)
+echo "  ok"
+
+echo "== Reel: tests =="
+(cd recorder && go test -race ./... -count=1)
+
+echo "== Reel: shell =="
+# Probe by running it: a mise shim without a pinned version is on PATH but
+# fails, and `command -v` alone would then report a tool that cannot run.
+if shellcheck --version >/dev/null 2>&1; then
+  shellcheck -x \
+    install.sh \
+    bin/configure bin/uninstall bin/reel bin/clipboard \
+    scripts/check scripts/refresh-dist scripts/lint-qml scripts/test-qml \
+    scripts/install-capture-plugin scripts/install.test.sh \
+    editor/pkg/reel.install
+  echo "  ok"
+else
+  echo "  shellcheck not available; skipping"
+fi
+
+echo "== Reel: installer =="
+bash scripts/install.test.sh
+
+echo "== Reel: qml =="
+scripts/lint-qml
+scripts/test-qml
+
+echo "== Reel: editor =="
+if command -v cargo >/dev/null 2>&1; then
+  (cd editor && cargo test --workspace --exclude reel_qt --quiet)
+  echo "  rust ok"
+else
+  echo "  cargo not available; skipping the editor crates"
+fi
+
+echo "== Reel: editor Qt =="
+editor_build="${REEL_EDITOR_BUILD_DIR:-editor/build}"
+if [[ -n "${REEL_EDITOR_BUILD_DIR:-}" && ! -f "$editor_build/CTestTestfile.cmake" ]]; then
+  echo "REEL_EDITOR_BUILD_DIR=$editor_build is not a configured editor build" >&2
+  exit 1
+fi
+if [[ -f "$editor_build/CTestTestfile.cmake" ]]; then
+  if command -v ctest >/dev/null 2>&1; then
+    ctest --test-dir "$editor_build" --output-on-failure
+    echo "  qt ok"
+  else
+    echo "  ctest not available; skipping the editor Qt tests"
+  fi
+else
+  echo "  no editor build at $editor_build; skipping the editor Qt tests"
+  echo "  (run editor/bin/build or set REEL_EDITOR_BUILD_DIR to a configured build)"
+fi
+
+echo "== Reel: plugin =="
+if command -v omarchy >/dev/null 2>&1; then
+  # The editor tree lives in this repository; validate only the files the
+  # shell actually loads so build output and source trees never reach the check.
+  stage=$(mktemp -d)
+  trap 'rm -rf "$stage"' EXIT
+  cp manifest.json "$stage/"
+  cp -a qml "$stage/qml"
+  omarchy plugin validate "$stage"
+  rm -rf "$stage"
+  trap - EXIT
+else
+  python3 -c "import json; m = json.load(open('manifest.json')); assert m['schemaVersion'] == 1 and m['id'] and m['entryPoints']"
+  echo "  omarchy not available; checked the manifest contract directly."
+fi
+
+echo "== Reel: panel defaults =="
+python3 scripts/check-panel-defaults
+
+echo "== Reel: versions =="
+manifest_version=$(sed -n 's/^[[:space:]]*"version": "\([^"]*\)".*/\1/p' manifest.json | head -n 1)
+cmake_version=$(sed -n 's/^project(reel VERSION \([0-9][0-9.]*\) LANGUAGES.*/\1/p' editor/CMakeLists.txt)
+pkg_version=$(sed -n 's/^pkgver=//p' editor/pkg/PKGBUILD)
+if [[ -z "$manifest_version" || "$manifest_version" != "$cmake_version" || "$manifest_version" != "$pkg_version" ]]; then
+  echo "version mismatch: manifest.json=$manifest_version editor/CMakeLists.txt=$cmake_version editor/pkg/PKGBUILD=$pkg_version" >&2
+  exit 1
+fi
+echo "  ok ($manifest_version)"
+
+echo "== Reel: engine =="
+before=$(cat bin/reel-native.fingerprint 2>/dev/null || echo missing)
+after=$(scripts/refresh-dist --print-fingerprint)
+if [[ "$before" != "$after" ]]; then
+  echo "bin/reel-native is stale for these sources." >&2
+  echo "Run scripts/refresh-dist and commit bin/reel-native and its fingerprint." >&2
+  exit 1
+fi
+echo "  ok"
+
+echo "check: all green"
