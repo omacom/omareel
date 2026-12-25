@@ -616,21 +616,25 @@ earlier takes are written beside a new recording.
 
 **History sections**
 
-- History uses the same section anatomy as Recording: an uppercase
-  `SectionMicroHeader`, then a `cardFill` / `cardBorder` section card with
-  `rowDivider` hairlines between rows.
-- Each top-level take is one section. A bundle section keeps the **Source
-  bundle** row first (its raw preview and **Not rendered** / **Unrendered**
-  meta) and lists every rendered output beneath it as a child row with its
-  own preview, duration, size, and relative time. Rendering adds a child; it
-  never replaces the source row. Loose legacy videos are one-row sections. The
-  Open folder and saving rows stay above the sections.
+- History separates top-level takes with `12` px spacing and no section titles.
+  Each bundle is one continuous `cardFill` / `cardBorder` card
+  (`Style.cornerRadius`, `clip: true`, no shadow) holding its source row and
+  rendered child rows together, with `rowDivider` hairlines between every row.
+- The source row shows the take name in `subtitle` bold, the raw preview, and a
+  `Source bundle ·` meta line (`Not rendered` until exports exist).
+- Rendered child rows keep the same leading edge and `84 × 48` preview. Each
+  shows its name without the extension plus a compact rounded `MP4` / `GIF` /
+  `MKV` tag (`0.07` foreground fill, no border) beside the title, then its
+  duration, size, and relative time in the meta line. Rendering adds a child; it
+  never replaces the source row. Loose legacy videos are one-row cards. The
+  Open folder and saving rows stay above the cards.
 
 **Take row**
 
 - Height `56`, clipped. Standalone rows use `Style.cornerRadius`; embedded
-  section rows have no own fill, border, or radius. Child rows share the same
-  leading edge and `84 × 48` preview as their source row.
+  section rows have no own border or radius. The embedded source row carries a
+  subtle foreground surface; child rows are transparent. All rows share the
+  same leading edge and `84 × 48` preview.
 - Thumbnail `84 × 48`, square, `PreserveAspectCrop`, async.
 - Fallback thumbnail: `0.08` foreground fill + play glyph at `title` size,
   `dim`.

@@ -526,11 +526,12 @@ A bundle is the normal output. For normal takes `screen.mp4` is cursor-free
 `input.jsonl` holds the pointer and shortcut events, and `capture.json` anchors
 the first frame and marks new takes `raw` so the saved render keeps only the
 capture, manual zooms, and cursor. By default the save pass publishes the bundle
-only: History groups each bundle as a section with the **Source bundle** row
-kept in place (showing **Not rendered** until it has exports, then
-**Unrendered** with its raw preview) and every rendered MP4/GIF listed beneath
-it as a child row with its own preview. Rendering adds a child; it never
-replaces the source bundle. Activating the source opens it in the editor,
+only: History puts each bundle and its rendered takes in one continuous card
+with `rowDivider` hairlines between rows: the source row has the take name, raw
+preview, and a meta line starting **Source bundle ·** (**Not rendered** until
+exports exist); every rendered MP4/GIF child row follows with its own preview
+and compact format tag. Bundles are separated by `12` px without section
+titles. Rendering adds a child; it never replaces the source bundle. Activating the source opens it in the editor,
 where exporting renders and publishes an MP4 or GIF; activating a rendered child
 plays it, and its menu can play, edit the source bundle, or delete that child.
 `reel recent --json` carries the children in each bundle's `renders` array and

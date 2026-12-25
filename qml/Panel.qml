@@ -1591,17 +1591,26 @@ Panel {
   }
 
   function historyRowTitle(row, child) {
-    if (!child && row && row.bundle === true) return "Source bundle"
-    if (!child && row) return "Video"
-    return Model.takeTitle(row)
+    if (!child) return Model.takeTitle(row)
+    if (row) return Model.takeStem(String(row.path || "")) || Model.takeTitle(row)
+    return ""
+  }
+
+  function historyRowFormat(row, child) {
+    if (!child || !row) return ""
+    var path = String(row.path || "")
+    var dot = path.lastIndexOf(".")
+    if (dot <= 0) return ""
+    var ext = path.slice(dot + 1).toUpperCase()
+    return ext === "MP4" || ext === "GIF" || ext === "MKV" ? ext : ""
   }
 
   function historyRowMeta(row, child) {
     if (!child && row && row.bundle === true) {
       var renders = Array.isArray(row.renders) ? row.renders.length : 0
-      if (renders === 0) return "Not rendered"
+      if (renders === 0) return "Source bundle · Not rendered"
       var meta = Model.takeMeta(row, root.historyTick)
-      return meta !== "" ? "Unrendered · " + meta : "Unrendered"
+      return meta !== "" ? "Source bundle · " + meta : "Source bundle"
     }
     return Model.takeMeta(row, root.historyTick)
   }
@@ -3166,7 +3175,7 @@ Panel {
               width: parent.width
               visible: root.page === "history"
                 && (root.visibleRecents.length > 0 || root.savingTake)
-              spacing: Style.space(8)
+              spacing: Style.space(12)
 
               OpenFolderRow {
                 width: parent.width
@@ -3191,15 +3200,10 @@ Panel {
                 Column {
                   id: historySection
                   required property var modelData
+                  readonly property var sectionRows: historySection.modelData.rows || []
+                  readonly property int renderCount: Math.max(0, sectionRows.length - 1)
                   width: parent.width
-                  spacing: Style.space(5)
-
-                  SectionMicroHeader {
-                    width: parent.width
-                    visible: String(historySection.modelData.title || "") !== ""
-                    text: String(historySection.modelData.title || "")
-                    elide: Text.ElideRight
-                  }
+                  spacing: 0
 
                   Rectangle {
                     width: parent.width
@@ -3216,7 +3220,7 @@ Panel {
                       spacing: 0
 
                       Repeater {
-                        model: historySection.modelData.rows
+                        model: historySection.sectionRows
 
                         Column {
                           id: historyEntry
@@ -4247,6 +4251,7 @@ Panel {
     property bool child: false
 
     readonly property bool armed: root.trashArmedPath !== "" && root.trashArmedPath === String(row.path || "")
+    readonly property string formatTag: root.historyRowFormat(take.row, take.child)
     readonly property bool needsRender: Model.needsRender(row)
     readonly property string preview: String(row.preview || "")
     readonly property bool removing: root.removingPath !== ""
@@ -4348,7 +4353,8 @@ Panel {
     foreground: root.foreground
     accent: root.accent
     fill: root.cursorFill
-    color: hasCursor ? root.cursorFill : (take.embedded ? "transparent" : root.cardFill)
+    color: hasCursor ? root.cursorFill
+      : take.embedded ? "transparent" : root.cardFill
     borderSpec: take.embedded ? Border.none()
       : Border.flat(hasCursor ? root.accent : root.cardBorder, 1)
     implicitHeight: removing ? 0 : Style.space(56)
@@ -4412,15 +4418,42 @@ Panel {
         anchors.verticalCenter: parent.verticalCenter
         spacing: Style.space(2)
 
-        Text {
-          textFormat: Text.PlainText
-          text: root.historyRowTitle(take.row, take.child)
-          color: root.foreground
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.body
-          font.bold: take.hasCursor
-          elide: Text.ElideMiddle
+        RowLayout {
           width: parent.width
+          spacing: Style.space(6)
+
+          Text {
+            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignVCenter
+            textFormat: Text.PlainText
+            text: root.historyRowTitle(take.row, take.child)
+            color: root.foreground
+            font.family: root.fontFamily
+            font.pixelSize: take.embedded && !take.child ? Style.font.subtitle : Style.font.body
+            font.bold: take.hasCursor || (take.embedded && !take.child)
+            elide: Text.ElideMiddle
+          }
+
+          Rectangle {
+            visible: take.formatTag !== ""
+            Layout.alignment: Qt.AlignVCenter
+            Layout.preferredWidth: formatTagLabel.implicitWidth + Style.space(8)
+            Layout.preferredHeight: Style.space(16)
+            radius: root.chipRadius(Style.space(3))
+            color: Util.alpha(root.foreground, 0.07)
+
+            Text {
+              id: formatTagLabel
+              anchors.centerIn: parent
+              textFormat: Text.PlainText
+              text: take.formatTag
+              color: Util.alpha(root.foreground, 0.72)
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+              font.bold: true
+              font.letterSpacing: 0.7
+            }
+          }
         }
 
         Text {
