@@ -538,7 +538,6 @@ Panel {
     { key: "countdown", label: "Countdown", glyph: "󰔛", section: "Capture" },
     { key: "webcam", label: "Webcam corner", glyph: "󰄀" },
     { key: "manualZoom", label: "Manual zoom", glyph: "󰍉", section: "Effects" },
-    { key: "cursor", label: "Record cursor", glyph: "󰍽" },
     { key: "replayBuffer", label: "Replay buffer", glyph: "󰑓", section: "Replay" },
     { key: "replayLength", label: "Buffer length", glyph: "󰔛" },
     { key: "replayFps", label: "Buffer frame rate", glyph: "󰈰" },

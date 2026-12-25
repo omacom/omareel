@@ -179,13 +179,6 @@
         "description": "Open a finished take in the editor once it is saved."
       },
       {
-        "key": "cursor",
-        "type": "boolean",
-        "label": "Record cursor",
-        "defaultValue": true,
-        "description": "Draw the pointer over the take. Shared with the editor's Show cursor switch."
-      },
-      {
         "key": "cursorSize",
         "type": "number",
         "label": "Cursor size",

@@ -201,7 +201,7 @@ recorder. Unset keys fall back to the panel defaults above.
 | `exportQuality` | — | Export → Quality |
 | `resolution` | — | Export → Resolution |
 | `openEditor` | Recording → Open editor after saving | — |
-| `cursor` | Recording → Record cursor | Cursor → Show cursor |
+| `cursor` | — | Cursor → Show cursor |
 
 `fps` and `resolution` are capture settings and have no panel row. Fresh
 installs default to 60 fps and a 1080p cap (`resolution`: `1920x1080`); change
