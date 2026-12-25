@@ -16,7 +16,7 @@
 
 use crate::compat::qcolor::QColor;
 use crate::compat::qjson::{Object, Value};
-use crate::project::Project;
+use crate::project::{Project, CURSOR_STYLES};
 
 /// `$XDG_CONFIG_HOME/omarchy/reel.json`, the recorder's settings file.
 pub fn settings_path() -> String {
@@ -72,8 +72,7 @@ pub fn apply_json(root: &Object, project: &mut Project) {
         cursor.size = clamp(value, 0.5, 3.0);
     }
     if let Some(value) = string_at(root, "cursorStyle") {
-        let shared = ["light-arrow", "dark-arrow", "dot", "hand"];
-        if shared.contains(&value.as_str()) {
+        if CURSOR_STYLES.contains(&value.as_str()) {
             cursor.style = value;
         }
     }

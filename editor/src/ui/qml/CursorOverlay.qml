@@ -6,6 +6,7 @@ Item {
     required property var cursor
     required property var ripples
     required property var settings
+    property var colors: ({ cursorBody: "#ebddc0", cursorEdge: "#201c16", cursorAccent: "#eab869" })
     property real ref: 1
     readonly property string style: root.settings.style || "light-arrow"
     readonly property bool dotStyle: style === "dot"
@@ -34,14 +35,12 @@ Item {
             }
         }
     }
-    Image {
+    CursorGlyph {
         id: arrow
-        source: root.style === "dark-arrow"
-            ? "qrc:/reel/assets/cursors/arrow-dark.svg"
-            : root.handStyle ? "qrc:/reel/assets/cursors/pointer.svg"
-            : "qrc:/reel/assets/cursors/arrow.svg"
-        sourceSize: Qt.size(Math.round(24 * root.settings.size * root.ref * 4),
-                            Math.round(24 * root.settings.size * root.ref * 4))
+        style: root.style
+        body: root.colors.cursorBody
+        edge: root.colors.cursorEdge
+        accent: root.colors.cursorAccent
         width: 24 * root.settings.size * root.ref
         height: width
         x: root.cursor.x * root.width - (root.handStyle ? 8 / 24 : 3 / 24) * width
@@ -51,7 +50,6 @@ Item {
         scale: root.cursor.scale
         rotation: root.cursor.rotation
         transformOrigin: Item.TopLeft
-        smooth: true
     }
     Rectangle {
         width: 28 * root.settings.size * root.ref

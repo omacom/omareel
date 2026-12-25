@@ -41,7 +41,10 @@ QVariantMap projectMap(const reel::exporter::ExportJob &job)
     ThemeFonts::setApplicationFont(ThemeFonts::interfaceFamily(), reel::theme::bodyTextSize());
     map[QStringLiteral("renderTheme")] = QVariantMap{
         {QStringLiteral("background"), reel::theme::renderBackground()},
-        {QStringLiteral("foreground"), reel::theme::renderForeground()}};
+        {QStringLiteral("foreground"), reel::theme::renderForeground()},
+        {QStringLiteral("cursorBody"), reel::theme::renderCursorBody()},
+        {QStringLiteral("cursorEdge"), reel::theme::renderCursorEdge()},
+        {QStringLiteral("cursorAccent"), reel::theme::renderCursorAccent()}};
     QVariantMap background = map.value(QStringLiteral("background")).toMap();
     const QString image = job.backgroundImage();
     background[QStringLiteral("resolvedImage")] = image.isEmpty() ? QString() : QUrl::fromLocalFile(image).toString();

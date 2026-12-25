@@ -52,6 +52,9 @@ pub mod qobject {
         #[qproperty(QColor, accent, cxx_name = "accent", READ, NOTIFY = changed)]
         #[qproperty(QColor, accent_foreground, cxx_name = "accentForeground", READ, NOTIFY = changed)]
         #[qproperty(QColor, background, cxx_name = "background", READ, NOTIFY = changed)]
+        #[qproperty(QColor, cursor_body, cxx_name = "cursorBody", READ, NOTIFY = changed)]
+        #[qproperty(QColor, cursor_edge, cxx_name = "cursorEdge", READ, NOTIFY = changed)]
+        #[qproperty(QColor, cursor_accent, cxx_name = "cursorAccent", READ, NOTIFY = changed)]
         #[qproperty(QColor, lighter_background, cxx_name = "lighterBackground", READ, NOTIFY = changed)]
         #[qproperty(QColor, dark_background, cxx_name = "darkBackground", READ, NOTIFY = changed)]
         #[qproperty(QColor, foreground, cxx_name = "foreground", READ, NOTIFY = changed)]
@@ -155,6 +158,12 @@ pub mod qobject {
         fn render_background() -> QColor;
         #[cxx_name = "renderForeground"]
         fn render_foreground() -> QColor;
+        #[cxx_name = "renderCursorBody"]
+        fn render_cursor_body() -> QColor;
+        #[cxx_name = "renderCursorEdge"]
+        fn render_cursor_edge() -> QColor;
+        #[cxx_name = "renderCursorAccent"]
+        fn render_cursor_accent() -> QColor;
         /// shell.toml's `[font] base-size`, 12 without one.
         #[cxx_name = "shellFontBaseSize"]
         fn shell_font_base_size() -> i32;
@@ -170,6 +179,18 @@ fn render_background() -> QColor {
 
 fn render_foreground() -> QColor {
     to_qt(&theme::render_colors().1)
+}
+
+fn render_cursor_body() -> QColor {
+    to_qt(&theme::render_cursor_colors().0)
+}
+
+fn render_cursor_edge() -> QColor {
+    to_qt(&theme::render_cursor_colors().1)
+}
+
+fn render_cursor_accent() -> QColor {
+    to_qt(&theme::render_cursor_colors().2)
 }
 
 fn shell_font_base_size() -> i32 {
@@ -191,6 +212,9 @@ pub struct ThemeRust {
     accent: QColor,
     accent_foreground: QColor,
     background: QColor,
+    cursor_body: QColor,
+    cursor_edge: QColor,
+    cursor_accent: QColor,
     lighter_background: QColor,
     dark_background: QColor,
     foreground: QColor,
@@ -261,6 +285,9 @@ impl Default for ThemeRust {
             accent: QColor::default(),
             accent_foreground: QColor::default(),
             background: QColor::default(),
+            cursor_body: QColor::default(),
+            cursor_edge: QColor::default(),
+            cursor_accent: QColor::default(),
             lighter_background: QColor::default(),
             dark_background: QColor::default(),
             foreground: QColor::default(),
@@ -376,6 +403,9 @@ impl qobject::Theme {
             theme.accent = to_qt(&palette.accent);
             theme.accent_foreground = to_qt(&palette.accent_foreground());
             theme.background = to_qt(&palette.background);
+            theme.cursor_body = to_qt(&palette.cursor_body);
+            theme.cursor_edge = to_qt(&palette.cursor_edge);
+            theme.cursor_accent = to_qt(&palette.cursor_accent);
             theme.lighter_background = to_qt(&palette.lighter_background);
             theme.dark_background = to_qt(&palette.dark_background);
             theme.foreground = to_qt(&palette.foreground);

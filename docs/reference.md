@@ -310,7 +310,7 @@ per take in the editor and are not rendered from the last take's choices.
 | --- | --- | --- |
 | `cursor` | Cursor → Show cursor | Draw the pointer over the take |
 | `cursorSize` | Cursor → Size | Synthetic pointer scale, 0.5–3× |
-| `cursorStyle` | Cursor → Style | `light-arrow`, `dark-arrow`, `dot`, or `hand` |
+| `cursorStyle` | Cursor → Style | `kite`, `arcade`, `adwaita` (`dark-arrow` is the older name), `light-arrow`, `dot`, or `hand`; Kite and Arcade follow the active Omarchy theme colors |
 | `cursorSmoothing` | Cursor → Motion | Spring-smooth the pointer; the motion presets also set `cursorSpringMass`, `cursorSpringStiffness`, and `cursorSpringDamping` |
 | `cursorClickShrink` | Cursor → Advanced → Click shrink | How far the pointer shrinks on a click, 0–2× |
 | `cursorClickSound` | Cursor → Sound | `none` or `soft` |

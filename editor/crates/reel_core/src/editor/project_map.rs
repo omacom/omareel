@@ -75,4 +75,9 @@ impl Document {
     pub fn render_theme(&self) -> (QColor, QColor) {
         theme::render_colors()
     }
+
+    /// The active theme's Omarchy cursor body, edge and accent colours.
+    pub fn render_cursor_colors(&self) -> (QColor, QColor, QColor) {
+        theme::render_cursor_colors()
+    }
 }

@@ -74,6 +74,21 @@ fn a_new_project_reads_the_panels_cursor_and_keystroke_defaults() {
 }
 
 #[test]
+fn the_editor_accepts_the_omarchy_cursor_sets() {
+    let config = Config::new("omarchy-cursor-sets");
+    for style in ["kite", "arcade", "adwaita"] {
+        std::fs::write(
+            config.settings(),
+            format!(r#"{{"fps":30,"cursorStyle":"{style}"}}"#),
+        )
+        .unwrap();
+        let mut project = Project::defaults("demo", 1.0);
+        shared_style::apply_to(&mut project);
+        assert_eq!(project.cursor.style, style);
+    }
+}
+
+#[test]
 fn the_editor_writes_only_the_values_it_changed() {
     let config = Config::new("write");
     std::fs::write(

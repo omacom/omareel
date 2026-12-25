@@ -35,6 +35,46 @@ fn luminance(color: &QColor) -> f64 {
     0.2126 * linear(color.red()) + 0.7152 * linear(color.green()) + 0.0722 * linear(color.blue())
 }
 
+fn contrast(first: &QColor, second: &QColor) -> f64 {
+    let (low, high) = if luminance(first) <= luminance(second) {
+        (luminance(first), luminance(second))
+    } else {
+        (luminance(second), luminance(first))
+    };
+    (high + 0.05) / (low + 0.05)
+}
+
+/// The body, edge and accent colours Omarchy's cursor sets draw with, matching
+/// omarchy-cursors' render.py: the theme's foreground, background and accent, with
+/// fallbacks that keep the body visible on the edge and small marks readable on
+/// either.
+pub fn cursor_colors(body: QColor, edge: QColor, accent: QColor) -> (QColor, QColor, QColor) {
+    if !body.is_valid() || !edge.is_valid() || !accent.is_valid() {
+        return (body, edge, accent);
+    }
+    let (mut body, mut edge, mut accent) = (body, edge, accent);
+    if contrast(&body, &edge) < 7.0 {
+        if luminance(&body) >= luminance(&edge) {
+            body = white();
+            edge = QColor::parse("#101018");
+        } else {
+            body = QColor::parse("#101018");
+            edge = white();
+        }
+    }
+    for _ in 0..32 {
+        if contrast(&accent, &edge) >= 4.5 {
+            break;
+        }
+        accent = QColor::from_rgb(
+            (accent.red() + body.red()) / 2,
+            (accent.green() + body.green()) / 2,
+            (accent.blue() + body.blue()) / 2,
+        );
+    }
+    (body, edge, accent)
+}
+
 fn black() -> QColor {
     QColor::from_rgb(0, 0, 0)
 }
@@ -68,6 +108,9 @@ pub struct Palette {
     pub zoom_accent: QColor,
     pub background: QColor,
     pub foreground: QColor,
+    pub cursor_body: QColor,
+    pub cursor_edge: QColor,
+    pub cursor_accent: QColor,
     pub lighter_background: QColor,
     pub dark_background: QColor,
     pub record: QColor,
@@ -114,6 +157,7 @@ impl Palette {
         let zoom_accent = color_or(".color4", "#bb9af7");
         let background = color_or(".background", "#1a1b26");
         let foreground = color_or(".foreground", "#a9b1d6");
+        let (cursor_body, cursor_edge, cursor_accent) = cursor_colors(foreground, background, accent);
         let lighter =
             if colors.contains_key(".lighter_background") { QColor::parse(get(colors, ".lighter_background")) } else { background.lighter(106) };
         let darker = if colors.contains_key(".dark_background") {
@@ -237,6 +281,9 @@ impl Palette {
             zoom_accent,
             background,
             foreground,
+            cursor_body,
+            cursor_edge,
+            cursor_accent,
             lighter_background: lighter,
             dark_background: darker,
             record: attention,
@@ -246,6 +293,11 @@ impl Palette {
             raised,
             text_strong,
         }
+    }
+
+    /// The cursor body, edge and accent colours, with Omarchy's visibility fallbacks.
+    pub fn cursor_colors(&self) -> (QColor, QColor, QColor) {
+        cursor_colors(self.foreground, self.background, self.accent)
     }
 
     /// The body text size, which the application font is set to.
@@ -408,5 +460,28 @@ mod tests {
         assert_eq!(rounding_from_hyprctl("{\"int\" :\n 12}"), Some(12));
         assert_eq!(rounding_from_hyprctl("{\"int\": \"x\"}"), None);
         assert_eq!(rounding_from_hyprctl("{\"int\": 99999999999}"), Some(0));
+    }
+
+    #[test]
+    fn cursor_colors_match_the_omarchy_palette() {
+        let (body, edge, accent) = cursor_colors(
+            QColor::parse("#ebddc0"),
+            QColor::parse("#201c16"),
+            QColor::parse("#eab869"),
+        );
+        assert_eq!(body.name(), "#ebddc0");
+        assert_eq!(edge.name(), "#201c16");
+        assert_eq!(accent.name(), "#eab869");
+
+        // A low-contrast pair falls back to white on #101018, and a dim accent
+        // mixes toward the body until it reads against the edge.
+        let (body, edge, accent) = cursor_colors(
+            QColor::parse("#808080"),
+            QColor::parse("#777777"),
+            QColor::parse("#303030"),
+        );
+        assert_eq!(body.name(), "#ffffff");
+        assert_eq!(edge.name(), "#101018");
+        assert!(contrast(&accent, &edge) >= 4.5);
     }
 }

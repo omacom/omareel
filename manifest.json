@@ -204,7 +204,7 @@
         "key": "cursorStyle",
         "type": "enum",
         "label": "Cursor style",
-        "options": ["light-arrow", "dark-arrow", "dot", "hand"],
+        "options": ["light-arrow", "dark-arrow", "adwaita", "kite", "arcade", "dot", "hand"],
         "defaultValue": "light-arrow",
         "description": "The pointer the editor draws over the recording."
       },

@@ -103,6 +103,7 @@ Item {
                 cursor: comp.cursor
                 ripples: comp.ripples
                 settings: comp.project.cursor
+                colors: comp.project.renderTheme
                 ref: composition.cursorRef
             }
         }

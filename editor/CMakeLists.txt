@@ -80,6 +80,7 @@ set_source_files_properties(
     src/ui/qml/Background.qml
     src/ui/qml/RoundedFrame.qml
     src/ui/qml/CursorOverlay.qml
+    src/ui/qml/CursorGlyph.qml
     src/ui/qml/CameraOverlay.qml
     src/ui/qml/BlurredBackdrop.qml
     src/ui/qml/MediaLayer.qml
@@ -117,6 +118,7 @@ set_source_files_properties(src/ui/qml/Composition.qml PROPERTIES QT_RESOURCE_AL
 set_source_files_properties(src/ui/qml/Background.qml PROPERTIES QT_RESOURCE_ALIAS "Background.qml")
 set_source_files_properties(src/ui/qml/RoundedFrame.qml PROPERTIES QT_RESOURCE_ALIAS "RoundedFrame.qml")
 set_source_files_properties(src/ui/qml/CursorOverlay.qml PROPERTIES QT_RESOURCE_ALIAS "CursorOverlay.qml")
+set_source_files_properties(src/ui/qml/CursorGlyph.qml PROPERTIES QT_RESOURCE_ALIAS "CursorGlyph.qml")
 set_source_files_properties(src/ui/qml/CameraOverlay.qml PROPERTIES QT_RESOURCE_ALIAS "CameraOverlay.qml")
 set_source_files_properties(src/ui/qml/BlurredBackdrop.qml PROPERTIES QT_RESOURCE_ALIAS "BlurredBackdrop.qml")
 set_source_files_properties(src/ui/qml/MediaLayer.qml PROPERTIES QT_RESOURCE_ALIAS "MediaLayer.qml")
@@ -137,6 +139,7 @@ qt_add_qml_module(reel_render
         src/ui/qml/Background.qml
         src/ui/qml/RoundedFrame.qml
         src/ui/qml/CursorOverlay.qml
+        src/ui/qml/CursorGlyph.qml
         src/ui/qml/CameraOverlay.qml
         src/ui/qml/BlurredBackdrop.qml
         src/ui/qml/MediaLayer.qml

@@ -285,8 +285,10 @@ Layers (bottom → top):
 3. Zoom: the *whole stage* (frame + cursor) is scaled about the zoom center. Implement as a
    transform on a container Item: `scale = level`, `transformOrigin` computed from `center`.
    Background stays static (the reference app behavior).
-4. Cursor: SVG arrow (ship our own `assets/cursors/arrow.svg`, hotspot (0,0) at the tip),
-   size = `24 * cursor.size` px at 1080p ref, scaled with output size. Ripple circles.
+4. Cursor: SVG arrow (ship our own `assets/cursors/arrow.svg`, hotspot (0,0) at the tip);
+   Kite, Arcade, and Adwaita styles render Omarchy's cursor shapes in the active theme's
+   cursor colors. Size = `24 * cursor.size` px at 1080p ref, scaled with output size.
+   Ripple circles.
 
 `FrameSource` is a C++ `QQuickItem` (`QSGSimpleTextureNode`) used by deterministic export frames.
 Interactive preview uses the multimedia scene-graph video item directly, with crop and rounded
@@ -368,7 +370,7 @@ src/ui/     qml/Main.qml Composition.qml Timeline.qml ZoomTrack.qml ClipTrack.qm
                  SidePanel.qml *Panel.qml Welcome.qml ui/Om*.qml
             PortalFilePicker.{h,cpp} the xdg-desktop-portal file picker
 plugin/     the Hyprland capture exclusion plugin
-assets/     cursors/arrow.svg, icons (Lucide-style inline SVG), gradients.json
+assets/     cursors/arrow.svg (cursor shapes in CursorGlyph.qml), icons (Lucide-style inline SVG), gradients.json
 tests/      QtTest: test_editor, test_exporter_smoke, test_portal_file_picker (fixtures in
             tests/fixtures); the Rust crates' tests and the goldens in tests/golden run as
             ctest's rust test

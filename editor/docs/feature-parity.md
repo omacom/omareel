@@ -10,7 +10,7 @@ composition supports it. “Partial” calls out a narrower implementation than 
 | Show or hide cursor | Done | `cursor.visible` is persisted by `crates/reel_core/src/project`, exposed in `src/ui/qml/CursorPanel.qml`, and respected by `CursorOverlay.qml`. |
 | Cursor smoothing with a spring | Done | The fixed-rate spring track and raw bypass are in `crates/reel_core/src/motion_track.rs`; controls are in `src/ui/qml/CursorPanel.qml`. |
 | Cursor size | Done | Persisted as `cursor.size` by `crates/reel_core/src/project` and rendered by `src/ui/qml/CursorOverlay.qml`. |
-| Cursor sets and styles | Partial | `src/ui/qml/CursorPanel.qml` and `CursorOverlay.qml` provide Light arrow, Dark arrow, Dot, and Hand. There is no context-aware cursor-ID set or custom-set importer. |
+| Cursor sets and styles | Partial | `src/ui/qml/CursorPanel.qml`, `CursorOverlay.qml`, and `CursorGlyph.qml` provide Omarchy's Kite, Arcade, and Adwaita cursors plus Light arrow, Dark arrow, Dot, and Hand. There is no context-aware cursor-ID set or custom-set importer. |
 | Natural and Smooth cursor motion presets | Done | The segmented presets in `src/ui/qml/CursorPanel.qml` select `{1,900,60}` and `{3,470,70}` springs while preserving custom spring controls. |
 | Click ring/ripple effects | Partial | `crates/reel_core/src/motion_track.rs` and `src/ui/qml/CursorOverlay.qml` render the expanding circle. A displacement-style ripple and additional visual variants are not implemented. |
 | Click sounds | Partial | `cursor.clickSound` and the bundled soft sound are mixed during MP4 export by `crates/reel_core/src/export`. Only one sound is available and preview is silent. |

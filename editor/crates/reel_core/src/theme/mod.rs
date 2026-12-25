@@ -176,6 +176,21 @@ pub fn render_colors() -> (crate::compat::qcolor::QColor, crate::compat::qcolor:
     (color(".background", "#1a1b26"), color(".foreground", "#a9b1d6"))
 }
 
+/// The active theme's Omarchy cursor colours: body, edge and accent, with the
+/// same visibility fallbacks omarchy-cursors uses.
+pub fn render_cursor_colors() -> (crate::compat::qcolor::QColor, crate::compat::qcolor::QColor, crate::compat::qcolor::QColor) {
+    use crate::compat::qcolor::QColor;
+    let colors = toml::read(&crate::compat::qdir::file_path(&omarchy_paths::state_root(), "theme/colors.toml"));
+    let color = |key: &str, fallback: &str| {
+        let parsed = QColor::parse(colors.get(key).map_or(fallback, String::as_str));
+        if parsed.is_valid() { parsed } else { QColor::parse(fallback) }
+    };
+    let body = color(".foreground", "#a9b1d6");
+    let edge = color(".background", "#1a1b26");
+    let accent = color(".accent", "#7aa2f7");
+    palette::cursor_colors(body, edge, accent)
+}
+
 /// shell.toml's `[font] base-size` (`^\s*base-size\s*=\s*(\d+)` inside `[font]`), at least
 /// 1, or 12 when there is none.
 pub fn shell_font_base_size() -> i32 {

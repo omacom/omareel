@@ -943,11 +943,15 @@ impl qobject::Editor {
         // text without a theme of its own falls back to that font.
         crate::theme::set_application_font(&qobject::interface_family(), crate::theme::body_text_size());
         let (background, foreground) = document.render_theme();
+        let (cursor_body, cursor_edge, cursor_accent) = document.render_cursor_colors();
         result.insert(
             qstring("renderTheme"),
             QVariant::from(&map([
                 ("background", QVariant::from(&to_qt(&background))),
                 ("foreground", QVariant::from(&to_qt(&foreground))),
+                ("cursorBody", QVariant::from(&to_qt(&cursor_body))),
+                ("cursorEdge", QVariant::from(&to_qt(&cursor_edge))),
+                ("cursorAccent", QVariant::from(&to_qt(&cursor_accent))),
             ])),
         );
         *self.project_map.borrow_mut() = Some((revision, result.clone()));

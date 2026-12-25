@@ -88,6 +88,11 @@ impl Default for Frame {
     }
 }
 
+/// The cursor styles a project can store. `dark-arrow` is the older name
+/// for the Adwaita-like dark pointer and stays readable.
+pub const CURSOR_STYLES: [&str; 7] =
+    ["light-arrow", "dark-arrow", "adwaita", "kite", "arcade", "dot", "hand"];
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cursor {
     pub visible: bool,

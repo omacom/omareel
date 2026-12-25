@@ -316,7 +316,7 @@ impl Project {
                 if c.value("hideWhenIdleMs").is_null() { -1 } else { c.value("hideWhenIdleMs").to_int(-1) };
         }
         p.cursor.style = c.value("style").to_string_or("light-arrow");
-        if !["light-arrow", "dark-arrow", "dot", "hand"].contains(&p.cursor.style.as_str()) {
+        if !CURSOR_STYLES.contains(&p.cursor.style.as_str()) {
             p.cursor.style = "light-arrow".into();
         }
         p.cursor.ring_color = parse_color(c.value("ringColor"), &p.cursor.ring_color);

@@ -11,11 +11,17 @@ ColumnLayout {
     readonly property var cursor: editor.project.cursor
     readonly property var clickEffects: [{label:"None",value:"none"},{label:"Circle",value:"circle"}]
     readonly property var cursorStyles: [
-        {label:"Light arrow", value:"light-arrow", asset:"arrow.svg"},
-        {label:"Dark arrow", value:"dark-arrow", asset:"arrow-dark.svg"},
-        {label:"Dot", value:"dot", asset:""},
-        {label:"Hand", value:"hand", asset:"pointer.svg"}
+        {label:"Kite", value:"kite"},
+        {label:"Arcade", value:"arcade"},
+        {label:"Adwaita", value:"adwaita"},
+        {label:"Light arrow", value:"light-arrow"},
+        {label:"Dot", value:"dot"},
+        {label:"Hand", value:"hand"}
     ]
+    function styleSelected(value) {
+        return root.cursor.style === value
+            || (value === "adwaita" && root.cursor.style === "dark-arrow")
+    }
     function clickEffectIndex(value) {
         for (let i = 0; i < clickEffects.length; ++i)
             if (clickEffects[i].value === value) return i
@@ -46,7 +52,7 @@ ColumnLayout {
     PanelHeading { text: "Style"; Layout.topMargin: 4 }
     GridLayout {
         Layout.fillWidth: true
-        columns: 4
+        columns: 3
         columnSpacing: 6
         rowSpacing: 6
         Repeater {
@@ -54,7 +60,7 @@ ColumnLayout {
             delegate: Rectangle {
                 id: styleTile
                 required property var modelData
-                readonly property bool selected: root.cursor.style === modelData.value
+                readonly property bool selected: root.styleSelected(modelData.value)
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 Layout.preferredHeight: 58
@@ -68,13 +74,14 @@ ColumnLayout {
                     width: 26; height: 26
                     scale: styleMouse.pressed ? .9 : styleMouse.containsMouse ? 1.08 : 1
                     Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutBack; easing.overshoot: 2 } }
-                    Image {
+                    CursorGlyph {
                         anchors.centerIn: parent
                         width: 24; height: 24
                         visible: modelData.value !== "dot"
-                        source: visible ? "qrc:/reel/assets/cursors/" + modelData.asset : ""
-                        sourceSize: Qt.size(96, 96)
-                        smooth: true
+                        style: modelData.value
+                        body: theme.cursorBody
+                        edge: theme.cursorEdge
+                        accent: theme.cursorAccent
                     }
                     Rectangle {
                         anchors.centerIn: parent
