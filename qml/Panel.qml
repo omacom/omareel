@@ -4364,7 +4364,7 @@ Panel {
 
     Row {
       anchors.fill: parent
-      anchors.leftMargin: Style.space(take.child ? 22 : 8)
+      anchors.leftMargin: Style.space(8)
       anchors.rightMargin: Style.space(8)
       spacing: Style.space(9)
 

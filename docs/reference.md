@@ -529,8 +529,8 @@ capture, manual zooms, and cursor. By default the save pass publishes the bundle
 only: History groups each bundle as a section with the **Source bundle** row
 kept in place (showing **Not rendered** until it has exports, then
 **Unrendered** with its raw preview) and every rendered MP4/GIF listed beneath
-it as an indented child row with its own preview. Rendering adds a child; it
-never replaces the source bundle. Activating the source opens it in the editor,
+it as a child row with its own preview. Rendering adds a child; it never
+replaces the source bundle. Activating the source opens it in the editor,
 where exporting renders and publishes an MP4 or GIF; activating a rendered child
 plays it, and its menu can play, edit the source bundle, or delete that child.
 `reel recent --json` carries the children in each bundle's `renders` array and
