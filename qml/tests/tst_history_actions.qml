@@ -134,7 +134,7 @@ TestCase {
     compare(rows[0].path, "/videos/a.mp4")
   }
 
-  function test_historyViewKeepsBundleAndRendersAsChildren() {
+  function test_bundlesStayOneHistoryRowWithTheirRendersAttached() {
     var rows = [
       {
         path: "/videos/a.reel", bundle: true, video: "",
@@ -146,25 +146,15 @@ TestCase {
       { path: "/videos/loose.mp4", video: "/videos/loose.mp4" },
       { path: "/videos/c.reel", bundle: true, video: "", renders: [] }
     ]
-    var view = Model.historyView(rows, {}, {})
-    compare(view.sections.length, 3)
-    compare(view.sections[0].title, "a")
-    compare(view.sections[0].rows.length, 3)
-    compare(view.sections[0].rows[0].child, false)
-    compare(view.sections[0].rows[0].rowIndex, 1)
-    compare(view.sections[0].rows[0].row.path, "/videos/a.reel")
-    compare(view.sections[0].rows[1].child, true)
-    compare(view.sections[0].rows[1].row.path, "/videos/a.mp4")
-    compare(view.sections[0].rows[2].row.path, "/videos/a.gif")
-    compare(view.sections[0].rows[2].rowIndex, 3)
-    compare(view.sections[1].rows[0].row.path, "/videos/loose.mp4")
-    compare(view.sections[1].rows[0].rowIndex, 4)
-    compare(view.sections[2].rows[0].row.path, "/videos/c.reel")
-    compare(view.sections[2].rows[0].rowIndex, 5)
-    compare(view.rows.length, 5)
+    var out = Model.visibleRecents(rows, {}, {})
+    compare(out.length, 3)
+    compare(out[0].path, "/videos/a.reel")
+    compare(out[0].renders.length, 2)
+    compare(out[1].path, "/videos/loose.mp4")
+    compare(out[2].path, "/videos/c.reel")
   }
 
-  function test_historyViewTrashChildKeepsSourceBundle() {
+  function test_trashingTheBundleHidesItsRowAndRenders() {
     var rows = [{
       path: "/videos/a.reel", bundle: true, video: "",
       renders: [
@@ -172,13 +162,47 @@ TestCase {
         { path: "/videos/a.gif", video: "/videos/a.gif", bundlePath: "/videos/a.reel" }
       ]
     }]
-    var view = Model.historyView(rows, { "/videos/a.mp4": true }, {})
-    compare(view.sections.length, 1)
-    compare(view.sections[0].rows.length, 2)
-    compare(view.sections[0].rows[0].row.path, "/videos/a.reel")
-    compare(view.sections[0].rows[1].row.path, "/videos/a.gif")
-    view = Model.historyView(rows, { "/videos/a.reel": true }, {})
-    compare(view.sections.length, 0)
-    compare(view.rows.length, 0)
+    compare(Model.visibleRecents(rows, {}, {}).length, 1)
+    compare(Model.visibleRecents(rows, { "/videos/a.reel": true }, {}).length, 0)
+  }
+
+  function test_bundleWithoutRendersStillNeedsRender() {
+    compare(Model.needsRender({
+      path: "/videos/a.reel", bundle: true, video: "",
+      renders: [{ path: "/videos/a.mp4" }]
+    }), false)
+    compare(Model.needsRender({
+      path: "/videos/a.reel", bundle: true, video: "", renders: []
+    }), true)
+  }
+
+  function test_renderHelpersAcceptListLikeValuesFromQml() {
+    var row = {
+      bunch: true,
+      renders: {
+        length: 2,
+        0: { path: "/videos/a.mp4" },
+        1: { path: "/videos/a.gif" }
+      }
+    }
+    compare(Model.renderCount(row), 2)
+    compare(Model.primaryRender(row), "/videos/a.mp4")
+    compare(Model.renderFormats(row), ["MP4", "GIF"])
+    compare(Model.renderCount({ renders: [] }), 0)
+    compare(Model.primaryRender({}), "")
+  }
+
+  function test_renderFormatsAreUniqueAndKnown() {
+    compare(Model.renderFormats({
+      renders: [
+        { path: "/videos/a.mp4" },
+        { path: "/videos/a.gif" },
+        { path: "/videos/b.mp4" },
+        { path: "/videos/a.mkv" },
+        { path: "/videos/a.txt" }
+      ]
+    }), ["MP4 ×2", "GIF", "MKV"])
+    compare(Model.renderFormats({ renders: [] }), [])
+    compare(Model.renderFormats(null), [])
   }
 }

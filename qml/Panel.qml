@@ -90,10 +90,8 @@ Panel {
   readonly property var state: root.service && root.service.state
     ? root.service.state : Model.emptyState()
   readonly property var recents: root.service ? root.service.recents : []
-  readonly property var historyView: Model.historyView(
+  readonly property var visibleRecents: Model.visibleRecents(
     root.recents, root.pendingTrash, root.pendingRenames)
-  readonly property var historySections: root.historyView.sections
-  readonly property var visibleRecents: root.historyView.rows
   readonly property int elapsed: root.service ? root.service.elapsed : 0
   readonly property string status: Model.status(root.state)
   readonly property bool active: Model.isActive(root.state)
@@ -697,11 +695,10 @@ Panel {
   // here; unrendered takes have no video to play yet.
   readonly property var takeMenuItems: {
     var items = []
-    if (root.takeMenuRow && String(root.takeMenuRow.video || "") !== "")
+    if (root.historyRowHasVideo(root.takeMenuRow))
       items.push({ key: "play", label: "Play video", glyph: "󰐊", shortcut: "v" })
     items.push({ key: "edit", label: "Edit take", glyph: "󰆐", shortcut: "e" })
-    if (!(root.takeMenuRow && String(root.takeMenuRow.bundlePath || "") !== ""))
-      items.push({ key: "rename", label: "Rename", glyph: "󰏫", shortcut: "n" })
+    items.push({ key: "rename", label: "Rename", glyph: "󰏫", shortcut: "n" })
     items.push({
       key: "trash",
       label: root.trashArmedPath !== "" && root.takeMenuRow
@@ -1409,10 +1406,29 @@ Panel {
     root.openVideo(row)
   }
 
-  // Play a rendered take's saved video.
+  // The saved video a row plays or carries: a loose file itself, or the
+  // primary rendered output attached to a bundle. Empty for an unrendered
+  // bundle.
+  function historyRowVideo(row) {
+    if (!row) return ""
+    if (String(row.video || "") !== "") return String(row.video)
+    if (row.bundle === true) return Model.primaryRender(row)
+    return ""
+  }
+
+  function historyRowHasVideo(row) {
+    return root.historyRowVideo(row) !== ""
+  }
+
+  function historyRowFile(row) {
+    return root.historyRowVideo(row) || String(row && row.path || "")
+  }
+
+  // Play a take's saved video. A bundle plays its rendered output (or raw
+  // capture when unrendered) through `reel play`.
   function openVideo(row) {
     if (root.renameInFlightPath !== "") return
-    if (!row || String(row.video || "") === "") return
+    if (!row || !root.historyRowHasVideo(row)) return
     var command = Model.playCommand(row.path)
     if (command.length === 0) return
     playProc.command = command
@@ -1551,7 +1567,7 @@ Panel {
 
   function renameSelected() {
     var row = root.selectedTake()
-    if (!row || root.renameInFlightPath !== "" || String(row.bundlePath || "") !== "") return
+    if (!row || root.renameInFlightPath !== "") return
     var item = root.historyRowItem(root.selectedIndex)
     if (item && typeof item.openRename === "function") item.openRename()
   }
@@ -1590,28 +1606,9 @@ Panel {
     }
   }
 
-  function historyRowTitle(row, child) {
-    if (!child) return Model.takeTitle(row)
-    if (row) return Model.takeStem(String(row.path || "")) || Model.takeTitle(row)
-    return ""
-  }
-
-  function historyRowFormat(row, child) {
-    if (!child || !row) return ""
-    var path = String(row.path || "")
-    var dot = path.lastIndexOf(".")
-    if (dot <= 0) return ""
-    var ext = path.slice(dot + 1).toUpperCase()
-    return ext === "MP4" || ext === "GIF" || ext === "MKV" ? ext : ""
-  }
-
-  function historyRowMeta(row, child) {
-    if (!child && row && row.bundle === true) {
-      var renders = Array.isArray(row.renders) ? row.renders.length : 0
-      if (renders === 0) return "Source bundle · Not rendered"
-      var meta = Model.takeMeta(row, root.historyTick)
-      return meta !== "" ? "Source bundle · " + meta : "Source bundle"
-    }
+  function historyRowMeta(row) {
+    if (!row || row.bundle !== true) return Model.takeMeta(row, root.historyTick)
+    if (Model.renderCount(row) === 0) return "Not rendered"
     return Model.takeMeta(row, root.historyTick)
   }
 
@@ -2014,7 +2011,7 @@ Panel {
     }
     else if (key === "c") {
       var row = root.selectedTake()
-      if (row) root.copyPath(String(row.video || row.path))
+      if (row) root.copyPath(root.historyRowFile(row))
     }
   }
 
@@ -3195,59 +3192,14 @@ Panel {
               }
 
               Repeater {
-                model: root.historySections
+                model: root.visibleRecents
 
-                Column {
-                  id: historySection
+                TakeRow {
                   required property var modelData
-                  readonly property var sectionRows: historySection.modelData.rows || []
-                  readonly property int renderCount: Math.max(0, sectionRows.length - 1)
+                  required property int index
                   width: parent.width
-                  spacing: 0
-
-                  Rectangle {
-                    width: parent.width
-                    implicitHeight: historySectionCol.implicitHeight
-                    radius: root.panelRadius
-                    color: root.cardFill
-                    border.width: 1
-                    border.color: root.cardBorder
-                    clip: true
-
-                    Column {
-                      id: historySectionCol
-                      width: parent.width
-                      spacing: 0
-
-                      Repeater {
-                        model: historySection.sectionRows
-
-                        Column {
-                          id: historyEntry
-                          required property var modelData
-                          required property int index
-                          width: parent.width
-                          spacing: 0
-
-                          Rectangle {
-                            visible: index > 0
-                              && root.removingPath !== String(historyEntry.modelData.row.path || "")
-                            width: parent.width
-                            height: 1
-                            color: root.rowDivider
-                          }
-
-                          TakeRow {
-                            width: parent.width
-                            row: historyEntry.modelData.row
-                            rowIndex: historyEntry.modelData.rowIndex
-                            child: historyEntry.modelData.child === true
-                            embedded: true
-                          }
-                        }
-                      }
-                    }
-                  }
+                  row: modelData
+                  rowIndex: index + 1
                 }
               }
             }
@@ -4247,12 +4199,9 @@ Panel {
     id: take
     property var row: null
     property int rowIndex: 0
-    property bool embedded: false
-    property bool child: false
 
     readonly property bool armed: root.trashArmedPath !== "" && root.trashArmedPath === String(row.path || "")
-    readonly property string formatTag: root.historyRowFormat(take.row, take.child)
-    readonly property bool needsRender: Model.needsRender(row)
+    readonly property var formatTags: Model.renderFormats(take.row)
     readonly property string preview: String(row.preview || "")
     readonly property bool removing: root.removingPath !== ""
       && root.removingPath === String(row.path || "")
@@ -4300,7 +4249,7 @@ Panel {
 
     function beginDrag() {
       if (!take.pressing || take.dragging || !root.opened) return
-      var path = String(take.row ? (take.row.video || take.row.path) || "" : "")
+      var path = root.historyRowFile(take.row)
       if (path === "") {
         root.carryPending = false
         return
@@ -4353,12 +4302,10 @@ Panel {
     foreground: root.foreground
     accent: root.accent
     fill: root.cursorFill
-    color: hasCursor ? root.cursorFill
-      : take.embedded ? "transparent" : root.cardFill
-    borderSpec: take.embedded ? Border.none()
-      : Border.flat(hasCursor ? root.accent : root.cardBorder, 1)
+    color: hasCursor ? root.cursorFill : root.cardFill
+    borderSpec: Border.flat(hasCursor ? root.accent : root.cardBorder, 1)
     implicitHeight: removing ? 0 : Style.space(56)
-    radius: take.embedded ? 0 : root.panelRadius
+    radius: root.panelRadius
     clip: true
     opacity: removing ? 0 : 1
     Behavior on opacity {
@@ -4368,17 +4315,17 @@ Panel {
       NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
     }
 
-    Row {
+    RowLayout {
       anchors.fill: parent
       anchors.leftMargin: Style.space(8)
       anchors.rightMargin: Style.space(8)
       spacing: Style.space(9)
 
       Rectangle {
-        width: Style.space(84)
-        height: Style.space(48)
+        Layout.preferredWidth: Style.space(84)
+        Layout.preferredHeight: Style.space(48)
+        Layout.alignment: Qt.AlignVCenter
         radius: root.chipRadius(Style.space(4))
-        anchors.verticalCenter: parent.verticalCenter
         color: Util.alpha(root.foreground, 0.08)
         clip: true
 
@@ -4414,9 +4361,10 @@ Panel {
       }
 
       Column {
-        width: parent.width - Style.space(84) - actions.width - parent.spacing * 2
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: Style.space(2)
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        Layout.alignment: Qt.AlignVCenter
+        spacing: Style.space(3)
 
         RowLayout {
           width: parent.width
@@ -4424,41 +4372,51 @@ Panel {
 
           Text {
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             Layout.alignment: Qt.AlignVCenter
             textFormat: Text.PlainText
-            text: root.historyRowTitle(take.row, take.child)
+            text: Model.takeTitle(take.row)
             color: root.foreground
             font.family: root.fontFamily
-            font.pixelSize: take.embedded && !take.child ? Style.font.subtitle : Style.font.body
-            font.bold: take.hasCursor || (take.embedded && !take.child)
+            font.pixelSize: Style.font.body
+            font.bold: take.hasCursor
             elide: Text.ElideMiddle
           }
 
-          Rectangle {
-            visible: take.formatTag !== ""
+          Row {
+            visible: take.formatTags.length > 0
             Layout.alignment: Qt.AlignVCenter
-            Layout.preferredWidth: formatTagLabel.implicitWidth + Style.space(8)
-            Layout.preferredHeight: Style.space(16)
-            radius: root.chipRadius(Style.space(3))
-            color: Util.alpha(root.foreground, 0.07)
+            spacing: Style.space(4)
 
-            Text {
-              id: formatTagLabel
-              anchors.centerIn: parent
-              textFormat: Text.PlainText
-              text: take.formatTag
-              color: Util.alpha(root.foreground, 0.72)
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-              font.bold: true
-              font.letterSpacing: 0.7
+            Repeater {
+              model: take.formatTags
+
+              Rectangle {
+                required property string modelData
+                width: formatTagLabel.implicitWidth + Style.space(8)
+                height: Style.space(16)
+                radius: root.chipRadius(Style.space(3))
+                color: Util.alpha(root.foreground, 0.07)
+
+                Text {
+                  id: formatTagLabel
+                  anchors.centerIn: parent
+                  textFormat: Text.PlainText
+                  text: parent.modelData
+                  color: Util.alpha(root.foreground, 0.72)
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.caption
+                  font.bold: true
+                  font.letterSpacing: 0.7
+                }
+              }
             }
           }
         }
 
         Text {
           textFormat: Text.PlainText
-          text: root.historyRowMeta(take.row, take.child)
+          text: root.historyRowMeta(take.row)
           color: take.armed ? root.urgent : root.dim
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption
@@ -4467,21 +4425,16 @@ Panel {
         }
       }
 
-      Row {
-        id: actions
-        spacing: Style.space(4)
-        anchors.verticalCenter: parent.verticalCenter
-
-        PanelActionButton {
-          id: menuButton
-          iconText: "󰇘"
-          tooltipText: "Take actions"
-          foreground: take.menuOpen ? root.accent : root.dim
-          hoverColor: root.accent
-          hasCursor: take.menuOpen
-          fontFamily: root.fontFamily
-          onClicked: take.menuOpen ? root.closeTakeMenu() : take.openMenu()
-        }
+      PanelActionButton {
+        id: menuButton
+        Layout.alignment: Qt.AlignVCenter
+        iconText: "󰇘"
+        tooltipText: "Take actions"
+        foreground: take.menuOpen ? root.accent : root.dim
+        hoverColor: root.accent
+        hasCursor: take.menuOpen
+        fontFamily: root.fontFamily
+        onClicked: take.menuOpen ? root.closeTakeMenu() : take.openMenu()
       }
     }
 

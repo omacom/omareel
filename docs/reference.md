@@ -526,16 +526,18 @@ A bundle is the normal output. For normal takes `screen.mp4` is cursor-free
 `input.jsonl` holds the pointer and shortcut events, and `capture.json` anchors
 the first frame and marks new takes `raw` so the saved render keeps only the
 capture, manual zooms, and cursor. By default the save pass publishes the bundle
-only: History puts each bundle and its rendered takes in one continuous card
-with `rowDivider` hairlines between rows: the source row has the take name, raw
-preview, and a meta line starting **Source bundle ·** (**Not rendered** until
-exports exist); every rendered MP4/GIF child row follows with its own preview
-and compact format tag. Bundles are separated by `12` px without section
-titles. Rendering adds a child; it never replaces the source bundle. Activating the source opens it in the editor,
-where exporting renders and publishes an MP4 or GIF; activating a rendered child
-plays it, and its menu can play, edit the source bundle, or delete that child.
-`reel recent --json` carries the children in each bundle's `renders` array and
-their `bundlePath` points back to the source bundle.
+only: History lists every recording once, `12` px apart as cards without
+section titles. A bundle row has the take name, raw preview, compact `MP4` /
+`GIF` / `MKV` tags for its rendered formats (with a count like `MP4 ×2` when a
+format repeats), and a meta line showing **Not rendered** until exports exist,
+otherwise duration, size, and relative time. Rendering stays attached to
+that row instead of adding another History row. Activating the bundle opens it
+in the editor, where exporting publishes MP4 or GIF files; its menu's **Play
+video** plays the saved render, **Edit** opens the bundle, **Rename** renames the
+bundle and its rendered outputs together, and **Delete** trashes both. Drag and
+copy path act on the primary rendered file when one exists, otherwise the
+bundle. `reel recent --json` still carries the outputs in each bundle's
+`renders` array and their `bundlePath` points back to the source bundle.
 **Open editor after saving** is on by default, so the editor opens as soon as
 the bundle is saved. Turn it off to leave the take in history. `render.json` in an older bundle records a video a previous version
 rendered automatically, so `reel play <take>` plays the rendered video (or the raw capture

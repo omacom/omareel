@@ -614,27 +614,26 @@ earlier takes are written beside a new recording.
   order. The row is replaced by the finished clip when it lands, so an export
   never appears as a normal row before it is complete.
 
-**History sections**
+**History rows**
 
-- History separates top-level takes with `12` px spacing and no section titles.
-  Each bundle is one continuous `cardFill` / `cardBorder` card
-  (`Style.cornerRadius`, `clip: true`, no shadow) holding its source row and
-  rendered child rows together, with `rowDivider` hairlines between every row.
-- The source row shows the take name in `subtitle` bold, the raw preview, and a
-  `Source bundle ·` meta line (`Not rendered` until exports exist).
-- Rendered child rows keep the same leading edge and `84 × 48` preview. Each
-  shows its name without the extension plus a compact rounded `MP4` / `GIF` /
-  `MKV` tag (`0.07` foreground fill, no border) beside the title, then its
-  duration, size, and relative time in the meta line. Rendering adds a child; it
-  never replaces the source row. Loose legacy videos are one-row cards. The
+- History lists one `cardFill` / `cardBorder` card per recording, `12` px
+  apart, with no section titles. A recording with rendered outputs stays one
+  card; its renders are never separate History rows.
+- A bundle row shows the take name, raw preview, and a meta line: `Not rendered`
+  until exports exist, otherwise duration, size, and relative time. Rendered
+  formats appear beside the title as compact rounded `MP4` / `GIF` / `MKV` tags
+  (`0.07` foreground fill, no border); a repeated format shows its count, such
+  as `MP4 ×2`.
+- Play video in a bundle's take menu plays its saved rendered output when one
+  exists; Edit opens the bundle; Rename renames the bundle and its rendered
+  outputs together; Delete trashes both. Loose legacy videos are one row. The
   Open folder and saving rows stay above the cards.
 
 **Take row**
 
-- Height `56`, clipped. Standalone rows use `Style.cornerRadius`; embedded
-  section rows have no own border or radius. The embedded source row carries a
-  subtle foreground surface; child rows are transparent. All rows share the
-  same leading edge and `84 × 48` preview.
+- Height `56`, clipped, radius `Style.cornerRadius`, `cardFill` +
+  `cardBorder`, no shadow. Cursor/hover uses `cursorFill` and an accent border.
+  All rows share the same leading edge and `84 × 48` preview.
 - Thumbnail `84 × 48`, square, `PreserveAspectCrop`, async.
 - Fallback thumbnail: `0.08` foreground fill + play glyph at `title` size,
   `dim`.

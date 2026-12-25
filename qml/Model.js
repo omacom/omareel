@@ -281,53 +281,61 @@ function withPath(row, path) {
   return copy
 }
 
-// History rows in display order, grouped into bundle sections: each top-level
-// take is a section whose first row is the source bundle (or a loose legacy
-// video) followed by its rendered children. Pending trash and optimistic
-// renames apply to both levels.
-function historyView(rows, pendingTrash, pendingRenames) {
+function renderCount(row) {
+  return list(object(row).renders).length
+}
+
+// The primary rendered output a bundle row plays or carries.
+function primaryRender(row) {
+  var renders = list(object(row).renders)
+  return renders.length > 0 ? String(object(renders[0]).path || "") : ""
+}
+
+// Render format tags carried by a bundle row, in first-seen order. A format
+// repeated by several renders shows its count (`MP4 ×2`). The rendered files
+// stay attached to the row in `renders`; they are not history rows of their
+// own.
+function renderFormats(row) {
+  var renderList = list(object(row).renders)
+  var counts = {}
+  var order = []
+  for (var i = 0; i < renderList.length; i++) {
+    var path = String(object(renderList[i]).path || "")
+    var dot = path.lastIndexOf(".")
+    if (dot <= 0) continue
+    var ext = path.slice(dot + 1).toUpperCase()
+    if (ext !== "MP4" && ext !== "GIF" && ext !== "MKV") continue
+    if (!counts[ext]) {
+      counts[ext] = 0
+      order.push(ext)
+    }
+    counts[ext]++
+  }
+  var formats = []
+  for (var j = 0; j < order.length; j++) {
+    var key = order[j]
+    formats.push(counts[key] > 1 ? key + " ×" + counts[key] : key)
+  }
+  return formats
+}
+
+// History rows in display order: one row per top-level take. Rendered outputs
+// remain attached to their bundle in `renders` instead of becoming rows of
+// their own. Pending trash hides the top-level row and optimistic renames apply
+// to it while the engine catches up on disk.
+function visibleRecents(rows, pendingTrash, pendingRenames) {
   var items = Array.isArray(rows) ? rows : []
   var trash = object(pendingTrash)
   var renamed = object(pendingRenames)
-  var sections = []
   var flat = []
-  var nextIndex = 1
-  function copyRow(source, child) {
-    var name = String(source.path || "")
-    var row = withPath(source, name)
-    row.child = child
-    return row
-  }
-  function addEntry(section, source, child) {
-    var row = copyRow(source, child)
-    section.rows.push({ row: row, rowIndex: nextIndex, child: child })
-    flat.push(row)
-    nextIndex++
-  }
   for (var i = 0; i < items.length; i++) {
     var row = object(items[i])
     var path = String(row.path || "")
-    if (trash[path]) continue
-    if (renamed[path]) row = withPath(row, renamed[path])
-    var section = { key: path, title: takeTitle(row), bundle: row.bundle === true, rows: [] }
-    addEntry(section, row, false)
-    var children = list(row.renders)
-    for (var j = 0; j < children.length; j++) {
-      var child = object(children[j])
-      var childPath = String(child.path || "")
-      if (childPath === "" || trash[childPath]) continue
-      if (renamed[childPath]) child = withPath(child, renamed[childPath])
-      addEntry(section, child, true)
-    }
-    sections.push(section)
+    if (path === "" || trash[path]) continue
+    row = withPath(row, renamed[path] ? renamed[path] : path)
+    flat.push(row)
   }
-  return { sections: sections, rows: flat }
-}
-
-// Rows shown in history: drop pending trash and apply optimistic renames while
-// the engine catches up on disk.
-function visibleRecents(rows, pendingTrash, pendingRenames) {
-  return historyView(rows, pendingTrash, pendingRenames).rows
+  return flat
 }
 
 // A take still in the save pass is listed before it has a final name: the state
@@ -763,7 +771,9 @@ function isBundle(path) {
 function needsRender(row) {
   var r = object(row)
   var path = String(r.path || "")
-  return isBundle(path) && String(r.video || "") === ""
+  return isBundle(path)
+    && String(r.video || "") === ""
+    && list(r.renders).length === 0
 }
 
 // Enter plays a rendered take. `reel play` chooses the rendered export beside a
