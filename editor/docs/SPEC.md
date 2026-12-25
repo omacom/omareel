@@ -122,13 +122,14 @@ the pointer visible.
 A bundle with no pointer events at all (a replay, or a take whose input devices were unreadable)
 also gets no synthetic cursor.
 
-Keys are only shortcuts: modifier keys, keys pressed with Ctrl, Alt or Super held, and keys that
-type no text (Enter, Escape, Tab, Backspace, Delete, arrows, Home/End/Page Up/Page Down, F-keys,
-Insert, media keys...), with or without Shift. Plain typing, Shift+letter included, is dropped
-when it is read and never reaches the bundle, so passwords typed while recording are not saved; a
+Keys are only bound Hyprland/Omarchy shortcuts: modifier keys and the key of a bind from
+`hyprctl binds -j` (matching keysym names on the active layout, or the physical key for `code:N`
+binds). Application shortcuts, plain typing, Shift+letter included, and unbound special keys are
+dropped when read and never reach the bundle, so passwords typed while recording are not saved; a
 key up is kept only after its key down was. `code` and `name` are the evdev scancode and its
 libevdev name (a US key); `label` is what the main keyboard's active Hyprland layout prints on the
-key at its base level (AZERTY's `KEY_Q` is "A"), following Hyprland's layout switches. What is
+key at its base level (AZERTY's `KEY_Q` is "A"), following Hyprland's layout switches, so keycode
+binds show printed symbols such as `^` on JIS/German. What is
 typing is decided by every keyboard's keymap Hyprland lists, all their layouts at once: a key is
 typing if it types or picks text in any of them, and a modifier only if it is that modifier in
 all of them (Right Alt in "us,fr" is neither Alt nor a shortcut). When Hyprland does not list its

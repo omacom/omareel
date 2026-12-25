@@ -128,9 +128,11 @@ func activeLayoutEvent(line string) (keyboard, layout string, ok bool) {
 }
 
 // compiledKeymap is the part of an XKB keymap the recorder needs: every key's
-// keysyms by group and level, and its layout descriptions.
+// keysyms by group and level, its symbol names for matching Hyprland binds by
+// keysym, and its layout descriptions.
 type compiledKeymap struct {
 	keys       map[uint16][][]uint32
+	names      map[uint16][][]string
 	groupNames []string
 }
 
@@ -213,7 +215,7 @@ func parseKeysyms(raw string) []uint32 {
 }
 
 // parseCompiledKeymap reads `xkbcli compile-keymap`'s text keymap.
-func parseCompiledKeymap(text string) (*compiledKeymap, error) {
+func parseKeycodes(text string) map[string]int {
 	keycodes := make(map[string]int)
 	for _, match := range strings.Split(xkbSection(text, "xkb_keycodes"), "\n") {
 		if fields := keycodesLine.FindStringSubmatch(match); fields != nil {
@@ -223,6 +225,11 @@ func parseCompiledKeymap(text string) (*compiledKeymap, error) {
 			}
 		}
 	}
+	return keycodes
+}
+
+func parseCompiledKeymap(text string) (*compiledKeymap, error) {
+	keycodes := parseKeycodes(text)
 	symbols := xkbSection(text, "xkb_symbols")
 	if len(keycodes) == 0 || symbols == "" {
 		return nil, fmt.Errorf("xkbcli returned no keymap")
@@ -265,6 +272,51 @@ func parseCompiledKeymap(text string) (*compiledKeymap, error) {
 	return keymap, nil
 }
 
+// parseCompiledKeymapNames reads the keysym names from xkbcli's pretty output,
+// so Hyprland binds written as key names can be matched against the active
+// keyboard layout.
+func parseCompiledKeymapNames(text string) map[uint16][][]string {
+	keycodes := parseKeycodes(text)
+	symbols := xkbSection(text, "xkb_symbols")
+	if len(keycodes) == 0 || symbols == "" {
+		return nil
+	}
+	names := make(map[uint16][][]string)
+	for _, match := range keyEntry.FindAllStringSubmatch(symbols, -1) {
+		code, ok := keycodes[match[1]]
+		if !ok || code <= 8 {
+			continue
+		}
+		var groups [][]string
+		parse := func(raw string) []string {
+			tokens := strings.Split(raw, ",")
+			out := make([]string, len(tokens))
+			for index, token := range tokens {
+				out[index] = strings.TrimSpace(token)
+			}
+			return out
+		}
+		if strings.Contains(match[2], "symbols[") {
+			for _, group := range symbolGroup.FindAllStringSubmatch(match[2], -1) {
+				index, err := strconv.Atoi(group[1])
+				if err != nil || index <= 0 {
+					continue
+				}
+				for len(groups) < index {
+					groups = append(groups, nil)
+				}
+				groups[index-1] = parse(group[2])
+			}
+		} else {
+			for _, array := range plainArray.FindAllStringSubmatch(match[2], -1) {
+				groups = append(groups, parse(array[1]))
+			}
+		}
+		names[uint16(code-8)] = groups
+	}
+	return names
+}
+
 func compileKeymap(names KeyboardNames) (*compiledKeymap, error) {
 	output, err := platform.RunStdoutWithin(2*time.Second, "xkbcli", "compile-keymap", "--no-pretty",
 		"--rules", names.Rules,
@@ -276,7 +328,22 @@ func compileKeymap(names KeyboardNames) (*compiledKeymap, error) {
 	if err != nil {
 		return nil, err
 	}
-	return parseCompiledKeymap(output)
+	keymap, err := parseCompiledKeymap(output)
+	if err != nil {
+		return nil, err
+	}
+	pretty, err := platform.RunStdoutWithin(2*time.Second, "xkbcli", "compile-keymap",
+		"--rules", names.Rules,
+		"--model", names.Model,
+		"--layout", names.Layout,
+		"--variant", names.Variant,
+		"--options", names.Options,
+	)
+	if err != nil {
+		return nil, err
+	}
+	keymap.names = parseCompiledKeymapNames(pretty)
+	return keymap, nil
 }
 
 func (k *compiledKeymap) groupNamed(name string) int {
@@ -406,6 +473,31 @@ func (l *keyLayout) key(code uint16) (label string, typing bool, modifier string
 		modifier = firstModifier
 	}
 	return label, typing, modifier, ok
+}
+
+// symbolNames lists the keysym names the main keyboard's active layout puts
+// on a physical key, across its levels. Hyprland reports key binds by keysym
+// name, so these are matched case-insensitively against those names.
+func (l *keyLayout) symbolNames(code uint16) []string {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	if l.main == nil || l.main.names == nil {
+		return nil
+	}
+	groups := l.main.names[code]
+	if len(groups) == 0 {
+		return nil
+	}
+	group := l.activeGroup
+	if group >= len(groups) || len(groups[group]) == 0 {
+		for _, symbols := range groups {
+			if len(symbols) > 0 {
+				return symbols
+			}
+		}
+		return nil
+	}
+	return groups[group]
 }
 
 func isKeypadKeysym(keysym uint32) bool {

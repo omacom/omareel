@@ -38,6 +38,7 @@ type Keyboard struct {
 
 	layout     *keyLayout
 	layoutConn net.Conn
+	binds      *shortcutBinds
 
 	// evdev timestamps are CLOCK_REALTIME on this kernel; the bundle stores
 	// CLOCK_MONOTONIC microseconds. These are sampled together at the start so
@@ -78,6 +79,11 @@ func StartKeyboard(paths platform.Paths, t0ns uint64) *Keyboard {
 	if layoutErr != nil {
 		platform.Log(paths, "keys: "+layoutErr.Error())
 	}
+	binds, bindErr := loadShortcutBinds()
+	if bindErr != nil {
+		platform.Log(paths, "keys: "+bindErr.Error()+"; no shortcuts will be shown")
+		binds = &shortcutBinds{}
+	}
 	keyboard := &Keyboard{
 		output:      output,
 		writer:      bufio.NewWriter(output),
@@ -85,6 +91,7 @@ func StartKeyboard(paths platform.Paths, t0ns uint64) *Keyboard {
 		stop:        make(chan struct{}),
 		mods:        make(map[string]int),
 		layout:      layout,
+		binds:       binds,
 		clockRealUS: realUS,
 		clockMonoUS: monoUS,
 	}
@@ -376,6 +383,10 @@ func (k *Keyboard) handle(raw []byte, dropped, kept map[uint16]bool) {
 			dropped[code] = true
 			return
 		}
+		if !k.shortcutAllowed(code) {
+			dropped[code] = true
+			return
+		}
 		k.write(down(k, micros, code, info))
 		kept[code] = true
 	case 0:
@@ -561,6 +572,19 @@ func (k *Keyboard) shortcutHeld() bool {
 	k.modsMu.Lock()
 	defer k.modsMu.Unlock()
 	return k.mods["ctrl"] > 0 || k.mods["alt"] > 0 || k.mods["meta"] > 0
+}
+
+// shortcutAllowed reports whether this key and modifier state is one of the
+// active Hyprland/Omarchy keybindings. A keyboard constructed without a bind
+// set (the unit tests) keeps the old unfiltered behavior.
+func (k *Keyboard) shortcutAllowed(code uint16) bool {
+	if k.binds == nil {
+		return true
+	}
+	k.modsMu.Lock()
+	mask := shortcutModifierMask(k.mods)
+	k.modsMu.Unlock()
+	return k.binds.allows(k.layout, code, mask)
 }
 
 func (k *Keyboard) modifierNames() []string {

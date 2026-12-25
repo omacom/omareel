@@ -215,9 +215,9 @@ fn is_plain_typing(event: &InputEvent, left_alt_down: bool) -> bool {
 }
 
 impl KeystrokeTrack {
-    /// Key presses grouped into pills: a press joins the last pill when it comes within 0.6 s of
-    /// that pill's last press and the pill stays at six keys or fewer. Modifier keys alone and
-    /// plain typing (`is_plain_typing`) are left out.
+    /// Each key press becomes one pill, like the live shortcut overlay: a newer shortcut replaces
+    /// the pill on screen instead of concatenating its modifiers onto the previous one. Modifier
+    /// keys alone and plain typing (`is_plain_typing`) are left out.
     pub fn build(events: &[InputEvent], settings: &Keystrokes) -> KeystrokeTrack {
         let mut track = KeystrokeTrack { settings: settings.clone(), groups: Vec::new() };
         if !settings.enabled {
@@ -250,44 +250,31 @@ impl KeystrokeTrack {
             if keys.is_empty() {
                 continue;
             }
-
-            let starts_group = match track.groups.last() {
-                None => true,
-                Some(last) => event.time - last.last > 0.6 || last.keys.len() + keys.len() > 6,
-            };
-            if starts_group {
-                track.groups.push(Group { start: event.time, last: event.time, keys: Vec::new() });
-            }
-            let group = track.groups.last_mut().expect("a group was just ensured");
-            group.last = event.time;
-            for key in keys {
-                if group.keys.len() >= 6 {
-                    break;
-                }
-                group.keys.push(key);
-            }
+            track.groups.push(Group { start: event.time, last: event.time, keys });
         }
         track
     }
 
-    /// The pills showing at `time`: fully visible until `hold_ms` after their last key, then
-    /// fading out over 0.25 s.
+    /// The one pill showing at `time`: the newest shortcut press, fully visible until `hold_ms`
+    /// after it, then fading out over 0.25 s. A newer press replaces it immediately.
     pub fn sample(&self, time: f64) -> Vec<KeystrokePill> {
-        let mut result = Vec::new();
         let hold = f64::from(self.settings.hold_ms) / 1000.0;
         const FADE: f64 = 0.25;
-        for group in &self.groups {
-            if time < group.start || time > group.last + hold + FADE {
+        for group in self.groups.iter().rev() {
+            if time < group.start {
                 continue;
             }
-            let opacity = if time <= group.last + hold {
+            if time > group.start + hold + FADE {
+                return Vec::new();
+            }
+            let opacity = if time <= group.start + hold {
                 1.0
             } else {
-                cpp::clamp(1.0 - (time - group.last - hold) / FADE, 0.0, 1.0)
+                cpp::clamp(1.0 - (time - group.start - hold) / FADE, 0.0, 1.0)
             };
-            result.push(KeystrokePill { keys: group.keys.clone(), text: group.keys.join(" + "), opacity });
+            return vec![KeystrokePill { keys: group.keys.clone(), text: group.keys.join(" + "), opacity }];
         }
-        result
+        Vec::new()
     }
 }
 
@@ -330,15 +317,20 @@ mod tests {
 
     // tests/test_keystroketrack.cpp, with F5 where the plain K it had is now hidden as typing.
     #[test]
-    fn groups_consecutive_keys_and_fades_from_last_key() {
+    fn a_new_press_replaces_the_pill_and_fades_from_its_own_time() {
         let settings = Keystrokes { enabled: true, hold_ms: 900, ..Keystrokes::default() };
         let events = [key_down(1.0, 25, "KEY_P", &["ctrl", "shift"]), key_down(1.5, 63, "KEY_F5", &[])];
         let track = KeystrokeTrack::build(&events, &settings);
-        let grouped = track.sample(1.5);
-        assert_eq!(grouped.len(), 1);
-        assert_eq!(grouped[0].keys, ["Ctrl", "Shift", "P", "F5"]);
-        assert_eq!(grouped[0].text, "Ctrl + Shift + P + F5");
-        assert!(qcompare(grouped[0].opacity, 1.0));
+        let first = track.sample(1.0);
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].keys, ["Ctrl", "Shift", "P"]);
+        assert_eq!(first[0].text, "Ctrl + Shift + P");
+        assert!(qcompare(first[0].opacity, 1.0));
+
+        let replacement = track.sample(1.5);
+        assert_eq!(replacement.len(), 1);
+        assert_eq!(replacement[0].keys, ["F5"]);
+        assert_eq!(replacement[0].text, "F5");
 
         let fading = track.sample(2.525);
         assert_eq!(fading.len(), 1);
@@ -347,7 +339,7 @@ mod tests {
     }
 
     #[test]
-    fn shortcut_filter_and_six_key_limit() {
+    fn shortcut_filter_and_one_pill_at_a_time() {
         let settings = Keystrokes { enabled: true, ..Keystrokes::default() };
         let mut events = vec![
             key_down(0.1, 30, "KEY_A", &[]),
@@ -358,13 +350,27 @@ mod tests {
             events.push(key_down(0.4 + f64::from(i) * 0.05, 59 + i, &format!("KEY_F{}", i + 1), &[]));
         }
         let track = KeystrokeTrack::build(&events, &settings);
-        let pills = track.sample(0.7);
-        assert_eq!(pills.len(), 2);
-        assert_eq!(pills[0].keys[0], "Enter");
-        for pill in &pills {
-            assert!(!pill.keys.iter().any(|key| key == "A"));
-            assert!(pill.keys.len() <= 6);
-        }
+        let pills = track.sample(0.8);
+        assert_eq!(pills.len(), 1);
+        assert_eq!(pills[0].keys, ["F8"]);
+        assert!(!pills[0].keys.iter().any(|key| key == "A"));
+    }
+
+    #[test]
+    fn repeated_shortcut_presses_do_not_duplicate_modifiers() {
+        let settings = Keystrokes { enabled: true, ..Keystrokes::default() };
+        let events = [
+            key_down(4.42, 38, "KEY_L", &["ctrl", "meta"]),
+            key_down(4.67, 35, "KEY_H", &["ctrl", "meta"]),
+            key_down(5.73, 19, "KEY_R", &["shift", "meta"]),
+            key_down(6.05, 19, "KEY_R", &["shift", "meta"]),
+        ];
+        let track = KeystrokeTrack::build(&events, &settings);
+        let last = track.sample(6.05);
+        assert_eq!(last.len(), 1);
+        assert_eq!(last[0].keys, ["Shift", "Super", "R"]);
+        assert_eq!(last[0].text, "Shift + Super + R");
+        assert!(!track.sample(4.7)[0].keys.iter().any(|key| key == "L"));
     }
 
     // Not in the C++ tests: older recordings kept every key, and their typing stays hidden.
@@ -383,7 +389,9 @@ mod tests {
             key_down(1.6, 57, "KEY_SPACE", &["meta"]),
         ];
         let track = KeystrokeTrack::build(&events, &settings);
-        assert_eq!(track.sample(1.6)[0].keys, ["Shift", "Tab", "Alt", "A", "Super", "Space"]);
+        assert_eq!(track.sample(1.4)[0].keys, ["Shift", "Tab"]);
+        assert_eq!(track.sample(1.5)[0].keys, ["Alt", "A"]);
+        assert_eq!(track.sample(1.6)[0].keys, ["Super", "Space"]);
     }
 
     // Not in the C++ tests: the old recorder named Right Alt "alt" too, so AltGr typing in an
@@ -405,7 +413,8 @@ mod tests {
             key_down(1.7, 33, "KEY_F", &["alt"]),
         ];
         let track = KeystrokeTrack::build(&events, &settings);
-        assert_eq!(track.sample(1.7)[0].keys, ["Alt", "Tab", "Alt", "F"]);
+        assert_eq!(track.sample(1.5)[0].keys, ["Alt", "Tab"]);
+        assert_eq!(track.sample(1.7)[0].keys, ["Alt", "F"]);
     }
 
     // Not in the C++ tests: the layout's label wins over the scancode's name.
@@ -425,9 +434,9 @@ mod tests {
         ];
         let track = KeystrokeTrack::build(&events, &settings);
         let pills = track.sample(2.1);
-        assert_eq!(pills.len(), 2);
-        assert_eq!(pills[0].keys, ["Ctrl", "Shift", "A", "Ctrl", ","]);
-        assert_eq!(pills[1].keys, ["Page Up"]);
+        assert_eq!(pills.len(), 1);
+        assert_eq!(pills[0].keys, ["Page Up"]);
+        assert_eq!(track.sample(1.1)[0].keys, ["Ctrl", ","]);
     }
 
     // Not in the C++ tests: the label rules, including the QString/QChar ones.

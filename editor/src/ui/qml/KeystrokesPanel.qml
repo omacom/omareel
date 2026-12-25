@@ -23,7 +23,7 @@ ColumnLayout {
 
     EditorSwitch {
         text: "Show keystrokes"
-        description: "Display shortcuts and special keys; typing is never recorded"
+        description: "Display bound Omarchy shortcuts; typing is never recorded"
         checked: root.settings.enabled
         onToggled: editor.setProjectValue("keystrokes.enabled", checked)
     }

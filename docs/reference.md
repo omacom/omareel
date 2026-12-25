@@ -316,7 +316,7 @@ per take in the editor and are not rendered from the last take's choices.
 | `cursorClickSound` | Cursor → Sound | `none` or `soft` |
 | `cursorRingColor` | Cursor → Ring color | The editor's click ring colour |
 | `cursorHideIdleMs` | Cursor → Hide when idle | Milliseconds, or `-1` never (default); only this setting hides the working pointer while idle |
-| `keystrokesEnabled` | Keystrokes → Show keystrokes | Show shortcuts and special keys over the video in the editor |
+| `keystrokesEnabled` | Keystrokes → Show keystrokes | Show bound Omarchy shortcuts over the video in the editor |
 | `keystrokesPosition` | Keystrokes → Position | A corner or edge of the frame |
 | `keystrokesSize` | Keystrokes → Size | Pill scale, 0.5–2× |
 | `keystrokesHoldMs` | Keystrokes → Hold | How long a pill stays up, in milliseconds |
@@ -434,8 +434,11 @@ Shortcut pills belong to the editor's **Keystrokes** panel, which has the
 **Show keystrokes** switch plus position, size, and hold. The panel has no
 separate live toast style: shortcut keys are recorded into the bundle's
 keyboard log, and the editor draws the same pills in the preview and finished
-video when the switch is on. Passive hooks and text typing are never recorded;
-only recognised shortcuts and special keys from the recorded log appear.
+video when the switch is on. Only the shortcuts bound in Hyprland/Omarchy are
+recorded; application shortcuts, passive hooks, and text typing never enter the
+log. Keycode binds (`code:N`) are matched by physical key and labelled with the
+symbol the active layout prints on it, so `SUPER + ^` shows for the `code:21`
+bind on JIS and `CTRL ALT + ^` for the Reel zoom bind on German.
 `reel config set keystrokesEnabled on` sets the editor's switch from the CLI.
 
 ## Share exports
