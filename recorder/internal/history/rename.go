@@ -73,11 +73,13 @@ func (s *Service) Rename(file, name string) (platform.Result, error) {
 	if platform.PathExists(target) {
 		return platform.Result{}, fmt.Errorf("A take named %s already exists.", filepath.Base(target))
 	}
-	videoMove, hasVideo := bundleVideoMove{}, false
+	videoMoves := []bundleVideoMove{}
 	if isBundle {
-		videoMove, hasVideo = s.planBundleVideoMove(file, target)
-		if hasVideo && videoMove.move && platform.PathExists(videoMove.to) {
-			return platform.Result{}, fmt.Errorf("A video named %s already exists.", filepath.Base(videoMove.to))
+		videoMoves = s.planBundleVideoMoves(file, target)
+		for _, move := range videoMoves {
+			if move.move && platform.PathExists(move.to) {
+				return platform.Result{}, fmt.Errorf("A video named %s already exists.", filepath.Base(move.to))
+			}
 		}
 	}
 
@@ -85,14 +87,22 @@ func (s *Service) Rename(file, name string) (platform.Result, error) {
 		return platform.Result{}, fmt.Errorf("cannot rename %s to %s", file, target)
 	}
 	if isBundle {
-		if hasVideo {
-			if videoMove.move {
-				if err := platform.RenameNoReplace(videoMove.from, videoMove.to); err != nil {
-					_ = platform.RenameNoReplace(target, file)
-					return platform.Result{}, fmt.Errorf("cannot rename %s to %s", videoMove.from, videoMove.to)
-				}
+		moved := make([]bundleVideoMove, 0, len(videoMoves))
+		for _, move := range videoMoves {
+			if !move.move {
+				continue
 			}
-			if err := bundle.WriteRender(target, videoMove.to); err != nil {
+			if err := platform.RenameNoReplace(move.from, move.to); err != nil {
+				for i := len(moved) - 1; i >= 0; i-- {
+					_ = platform.RenameNoReplace(moved[i].to, moved[i].from)
+				}
+				_ = platform.RenameNoReplace(target, file)
+				return platform.Result{}, fmt.Errorf("cannot rename %s to %s", move.from, move.to)
+			}
+			moved = append(moved, move)
+		}
+		if len(videoMoves) > 0 {
+			if err := bundle.WriteRender(target, videoMoves[0].to); err != nil {
 				s.logf("rename: cannot update %s: %v", bundle.RenderPath(target), err)
 			}
 		}
@@ -181,25 +191,33 @@ type bundleVideoMove struct {
 	move bool
 }
 
-// planBundleVideoMove works out where the rendered video will live after the
-// bundle moves, without touching the filesystem. Both destinations can then be
-// checked and reserved before either artifact is moved.
-func (s *Service) planBundleVideoMove(oldDir, newDir string) (bundleVideoMove, bool) {
+// planBundleVideoMoves works out where each rendered video will live after the
+// bundle moves, without touching the filesystem. All destinations can then be
+// checked and reserved before any artifact is moved.
+func (s *Service) planBundleVideoMoves(oldDir, newDir string) []bundleVideoMove {
 	outputDir := s.outputDir()
-	video, ok := bundle.RenderedVideo(oldDir, outputDir)
-	if !ok || !bundle.IsAllowedOutput(video, oldDir, outputDir) {
-		return bundleVideoMove{}, false
+	var moves []bundleVideoMove
+	seen := map[string]bool{}
+	for _, video := range bundle.RenderedVideos(oldDir, outputDir) {
+		if !bundle.IsAllowedOutput(video, oldDir, outputDir) {
+			continue
+		}
+		ext := filepath.Ext(video)
+		if ext == "" {
+			ext = ".mp4"
+		}
+		from := video
+		if rel, ok := relativeInside(video, oldDir); ok {
+			from = filepath.Join(newDir, rel)
+		}
+		to := filepath.Join(filepath.Dir(from), bundle.ProjectName(newDir)+ext)
+		if seen[to] {
+			continue
+		}
+		seen[to] = true
+		moves = append(moves, bundleVideoMove{from: from, to: to, move: from != to})
 	}
-	ext := filepath.Ext(video)
-	if ext == "" {
-		ext = ".mp4"
-	}
-	from := video
-	if rel, ok := relativeInside(video, oldDir); ok {
-		from = filepath.Join(newDir, rel)
-	}
-	to := filepath.Join(filepath.Dir(from), bundle.ProjectName(newDir)+ext)
-	return bundleVideoMove{from: from, to: to, move: from != to}, true
+	return moves
 }
 
 func relativeInside(path, dir string) (string, bool) {

@@ -176,7 +176,7 @@ func TestRecentTakesAttachTheRenderedVideoToItsBundle(t *testing.T) {
 	app := New(paths)
 
 	takes := app.recentTakes(10)
-	if len(takes) != 1 || takes[0].video != "" || !takes[0].bundle {
+	if len(takes) != 1 || takes[0].video != "" || !takes[0].bundle || len(takes[0].renders) != 0 {
 		t.Fatalf("bundle before render = %+v", takes)
 	}
 
@@ -187,31 +187,49 @@ func TestRecentTakesAttachTheRenderedVideoToItsBundle(t *testing.T) {
 	if err := bundle.WriteRender(bundleDir, rendered); err != nil {
 		t.Fatal(err)
 	}
+	gif := filepath.Join(videos, "take.gif")
+	if err := os.WriteFile(gif, []byte("gif"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	takes = app.recentTakes(10)
 	if len(takes) != 1 {
-		t.Fatalf("rendered take listed %d times: %+v", len(takes), takes)
+		t.Fatalf("rendered bundle listed as %d top-level rows: %+v", len(takes), takes)
 	}
-	if takes[0].path != bundleDir || takes[0].video != rendered {
-		t.Fatalf("take = %+v, want the bundle with its video", takes[0])
+	if takes[0].path != bundleDir || takes[0].video != "" || !takes[0].bundle {
+		t.Fatalf("take = %+v, want the source bundle with its renders attached", takes[0])
+	}
+	if len(takes[0].renders) != 2 {
+		t.Fatalf("renders = %+v, want the mp4 and gif children", takes[0].renders)
+	}
+	children := map[string]recentTake{}
+	for _, child := range takes[0].renders {
+		children[filepath.Base(child.path)] = child
+		if child.bundlePath != bundleDir || child.video != child.path || child.bundle {
+			t.Fatalf("child = %+v, want a rendered file linked to %s", child, bundleDir)
+		}
+	}
+	if children["take.mp4"].path != rendered || children["take.gif"].path != gif {
+		t.Fatalf("children = %+v, want take.mp4 and take.gif", children)
 	}
 	encoded, err := json.Marshal(app.Recent(true, 10).JSON)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(encoded), `"video":"`+rendered+`"`) {
-		t.Fatalf("recent JSON lost the video: %s", encoded)
+	if !strings.Contains(string(encoded), `"renders":[`) || !strings.Contains(string(encoded), rendered) {
+		t.Fatalf("recent JSON lost the rendered children: %s", encoded)
 	}
 
 	job, err := CreateRender(paths, bundleDir, rendered, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if takes := app.recentTakes(10); len(takes) != 0 {
-		t.Fatalf("a rendering take is still listed: %+v", takes)
+	takes = app.recentTakes(10)
+	if len(takes) != 1 || len(takes[0].renders) != 1 || takes[0].renders[0].path != gif {
+		t.Fatalf("rendering job should hide only the active output: %+v", takes)
 	}
 	RemoveJob(paths, job)
-	if takes := app.recentTakes(10); len(takes) != 1 {
-		t.Fatalf("the take did not return after the render job: %+v", takes)
+	if takes := app.recentTakes(10); len(takes) != 1 || len(takes[0].renders) != 2 {
+		t.Fatalf("the render did not return after the render job: %+v", takes)
 	}
 }
 

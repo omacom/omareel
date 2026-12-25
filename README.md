@@ -15,8 +15,9 @@ The recorder is Reel's bar widget and its Go engine. The bar mark shows resting,
 recording, paused, saving, and replay-armed states. Click it to open the compact
 panel: the Recording page holds Record/Stop and Pause controls, the capture
 preview, and settings for audio, capture, effects, replay, devices, and
-saving; the History page lists takes with previews and actions to edit, rename,
-trash, copy the path, or drag the video into another app. The panel follows the
+saving; the History page groups each recording bundle with its rendered outputs
+as indented children, each with a preview and actions to play, edit, rename,
+delete, copy the path, or drag into another app. The panel follows the
 active Omarchy theme and is designed to be driven from the keyboard.
 
 Recording starts from the panel or `reel start`, using Omarchy's picker for a

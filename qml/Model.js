@@ -281,20 +281,53 @@ function withPath(row, path) {
   return copy
 }
 
+// History rows in display order, grouped into bundle sections: each top-level
+// take is a section whose first row is the source bundle (or a loose legacy
+// video) followed by its rendered children. Pending trash and optimistic
+// renames apply to both levels.
+function historyView(rows, pendingTrash, pendingRenames) {
+  var items = Array.isArray(rows) ? rows : []
+  var trash = object(pendingTrash)
+  var renamed = object(pendingRenames)
+  var sections = []
+  var flat = []
+  var nextIndex = 1
+  function copyRow(source, child) {
+    var name = String(source.path || "")
+    var row = withPath(source, name)
+    row.child = child
+    return row
+  }
+  function addEntry(section, source, child) {
+    var row = copyRow(source, child)
+    section.rows.push({ row: row, rowIndex: nextIndex, child: child })
+    flat.push(row)
+    nextIndex++
+  }
+  for (var i = 0; i < items.length; i++) {
+    var row = object(items[i])
+    var path = String(row.path || "")
+    if (trash[path]) continue
+    if (renamed[path]) row = withPath(row, renamed[path])
+    var section = { key: path, title: takeTitle(row), bundle: row.bundle === true, rows: [] }
+    addEntry(section, row, false)
+    var children = list(row.renders)
+    for (var j = 0; j < children.length; j++) {
+      var child = object(children[j])
+      var childPath = String(child.path || "")
+      if (childPath === "" || trash[childPath]) continue
+      if (renamed[childPath]) child = withPath(child, renamed[childPath])
+      addEntry(section, child, true)
+    }
+    sections.push(section)
+  }
+  return { sections: sections, rows: flat }
+}
+
 // Rows shown in history: drop pending trash and apply optimistic renames while
 // the engine catches up on disk.
 function visibleRecents(rows, pendingTrash, pendingRenames) {
-  var list = Array.isArray(rows) ? rows : []
-  var trash = object(pendingTrash)
-  var renamed = object(pendingRenames)
-  var out = []
-  for (var i = 0; i < list.length; i++) {
-    var row = object(list[i])
-    var path = String(row.path || "")
-    if (trash[path]) continue
-    out.push(renamed[path] ? withPath(row, renamed[path]) : row)
-  }
-  return out
+  return historyView(rows, pendingTrash, pendingRenames).rows
 }
 
 // A take still in the save pass is listed before it has a final name: the state

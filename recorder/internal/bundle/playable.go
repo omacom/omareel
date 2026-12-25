@@ -91,33 +91,78 @@ func IsAllowedOutput(path, bundleDir, outputDir string) bool {
 // recorded sidecar first, then the editor's default name in the
 // output folder or beside/inside the bundle. It never returns the raw capture.
 func RenderedVideo(dir, outputDir string) (string, bool) {
-	if !IsBundle(dir) {
+	videos := RenderedVideos(dir, outputDir)
+	if len(videos) == 0 {
 		return "", false
 	}
+	return videos[0], true
+}
+
+// RenderedVideos returns every rendered output that belongs to a bundle:
+// the recorded sidecar, the default-named outputs beside/inside the bundle,
+// and any video exported inside the bundle directory. Order keeps the legacy
+// sidecar/default lookup first; history sorts the children by their own time.
+func RenderedVideos(dir, outputDir string) []string {
+	if !IsBundle(dir) {
+		return nil
+	}
+	var out []string
+	seen := map[string]bool{}
+	add := func(candidate string, requireAllowed bool) {
+		if candidate == "" || !platform.IsRegularFile(candidate) {
+			return
+		}
+		if requireAllowed && !IsAllowedOutput(candidate, dir, outputDir) {
+			return
+		}
+		key := candidate
+		if canonical, ok := platform.CanonicalPath(candidate); ok {
+			key = canonical
+		}
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, candidate)
+	}
 	if rendered := ReadRender(dir); rendered != "" {
-		if outputDir == "" || IsAllowedOutput(rendered, dir, outputDir) {
-			return rendered, true
+		if outputDir == "" {
+			add(rendered, false)
+		} else {
+			add(rendered, true)
 		}
 	}
 	for _, name := range projectNames(dir) {
-		candidates := []string{
-			filepath.Join(outputDir, name+".mp4"),
-			filepath.Join(outputDir, name+".gif"),
+		var candidates []string
+		if outputDir != "" {
+			candidates = append(candidates,
+				filepath.Join(outputDir, name+".mp4"),
+				filepath.Join(outputDir, name+".gif"))
+		}
+		candidates = append(candidates,
 			filepath.Join(filepath.Dir(dir), name+".mp4"),
 			filepath.Join(filepath.Dir(dir), name+".gif"),
 			filepath.Join(dir, name+".mp4"),
-			filepath.Join(dir, name+".gif"),
-		}
+			filepath.Join(dir, name+".gif"))
 		for _, candidate := range candidates {
-			if outputDir == "" && (candidate == filepath.Join(outputDir, name+".mp4") || candidate == filepath.Join(outputDir, name+".gif")) {
-				continue
-			}
-			if platform.IsRegularFile(candidate) {
-				return candidate, true
-			}
+			add(candidate, true)
 		}
 	}
-	return "", false
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return out
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		ext := strings.ToLower(filepath.Ext(entry.Name()))
+		if ext != ".mp4" && ext != ".gif" {
+			continue
+		}
+		add(filepath.Join(dir, entry.Name()), true)
+	}
+	return out
 }
 
 // SavedVideo returns the file to play for a take: the rendered video when one

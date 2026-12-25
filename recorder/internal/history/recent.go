@@ -54,6 +54,32 @@ type recentTake struct {
 	exports []string
 	// bundle marks a `.reel` directory the editor opens instead of a video.
 	bundle bool
+	// renders are the rendered videos belonging to a bundle. The bundle row
+	// stays as its source; rendered files are listed as its children.
+	renders []recentTake
+	// bundlePath points a rendered child back at its source bundle so Edit
+	// opens the project rather than treating the output as a legacy movie.
+	bundlePath string
+}
+
+func recentTakeJSON(take recentTake) map[string]any {
+	renders := make([]map[string]any, 0, len(take.renders))
+	for _, render := range take.renders {
+		renders = append(renders, recentTakeJSON(render))
+	}
+	return map[string]any{
+		"path":       take.path,
+		"video":      take.video,
+		"preview":    take.preview,
+		"duration":   platform.JSONFloat(take.duration),
+		"size":       take.size,
+		"mtime":      take.mtime,
+		"variant":    take.variant,
+		"exports":    take.exports,
+		"bundle":     take.bundle,
+		"bundlePath": take.bundlePath,
+		"renders":    renders,
+	}
 }
 
 // Recent lists the takes and GIF exports in the recordings folder, newest
@@ -70,17 +96,7 @@ func (s *Service) Recent(asJSON bool, limit int) platform.Result {
 	if asJSON {
 		recordings := make([]map[string]any, 0, len(takes))
 		for _, take := range takes {
-			recordings = append(recordings, map[string]any{
-				"path":     take.path,
-				"video":    take.video,
-				"preview":  take.preview,
-				"duration": platform.JSONFloat(take.duration),
-				"size":     take.size,
-				"mtime":    take.mtime,
-				"variant":  take.variant,
-				"exports":  take.exports,
-				"bundle":   take.bundle,
-			})
+			recordings = append(recordings, recentTakeJSON(take))
 		}
 		return platform.Result{JSON: map[string]any{"recordings": recordings}}
 	}
@@ -100,22 +116,24 @@ func (s *Service) Recent(asJSON bool, limit int) platform.Result {
 // delays a row from appearing.
 func (s *Service) Thumbnails(ctx context.Context, limit int) platform.Result {
 	takes := s.recentTakes(limit)
-	made := 0
+	queue := make([]recentTake, 0, len(takes))
 	for _, take := range takes {
+		queue = append(queue, take)
+		queue = append(queue, take.renders...)
+	}
+	made := 0
+	for _, take := range queue {
 		if ctx.Err() != nil {
 			break
 		}
 		if take.preview != "" {
 			continue
 		}
-		preview := s.paths.PreviewPath(take.path)
 		source := take.path
 		if take.bundle {
 			source = filepath.Join(take.path, "screen.mp4")
-			if take.video != "" {
-				source = take.video
-			}
 		}
+		preview := s.paths.PreviewPath(source)
 		seek := math.Min(0.2, math.Max(take.duration/2, 0))
 		if media.MakePreview(ctx, source, preview, seek) {
 			made++
@@ -154,7 +172,8 @@ func (s *Service) recentTakes(limit int) []recentTake {
 	for _, job := range ListJobs(s.paths) {
 		switch job.Kind {
 		case "render":
-			markJobPath(activeBundles, job.File)
+			// Keep the source bundle listed while its render runs; only the
+			// in-progress output is withheld from its children.
 			markJobPath(activeVideos, job.Output)
 		case "export":
 		default:
@@ -165,23 +184,23 @@ func (s *Service) recentTakes(limit int) []recentTake {
 		}
 	}
 
-	type candidate struct {
-		mtime  int64
-		path   string
-		video  string
-		bundle bool
-	}
-	var candidates []candidate
+	var takes []recentTake
 	seen := map[string]bool{}
 	videos := map[string]bool{}
+	pathKey := func(path string) string {
+		if real, ok := platform.CanonicalPath(path); ok {
+			return real
+		}
+		return path
+	}
 
 	entries, err := os.ReadDir(outputDir)
 	if err != nil {
 		entries = nil
 	}
 
-	// Bundles first, so the rendered file can be attached to its take and not
-	// listed a second time as a loose export.
+	// Bundles first, so every rendered output can be attached to its source
+	// bundle and never listed again as a loose export.
 	for _, entry := range entries {
 		path := filepath.Join(outputDir, entry.Name())
 		info, err := os.Stat(path)
@@ -192,36 +211,51 @@ func (s *Service) recentTakes(limit int) []recentTake {
 		if !platform.IsRegularFile(screen) {
 			continue
 		}
-		real := path
-		if canonical, ok := platform.CanonicalPath(path); ok {
-			real = canonical
-		}
+		real := pathKey(path)
 		if seen[real] {
 			continue
 		}
 		seen[real] = true
 		if activeBundles[real] {
-			// The active save or render job is the history row until it finishes.
+			// The active save job is the history row until it finishes.
 			continue
 		}
-		video, _ := bundle.RenderedVideo(path, outputDir)
 		mtime := info.ModTime().Unix()
-		if video != "" {
-			if videoInfo, statErr := os.Stat(video); statErr == nil {
-				mtime = videoInfo.ModTime().Unix()
-			}
-			if canonical, ok := platform.CanonicalPath(video); ok {
-				videos[canonical] = true
-			} else {
-				videos[video] = true
-			}
-		} else if screenInfo, statErr := os.Stat(screen); statErr == nil {
+		if screenInfo, statErr := os.Stat(screen); statErr == nil {
 			mtime = screenInfo.ModTime().Unix()
 		}
 		if mtime < 0 {
 			mtime = 0
 		}
-		candidates = append(candidates, candidate{mtime: mtime, path: path, video: video, bundle: true})
+		preview := ""
+		thumb := filepath.Join(path, "thumb.jpg")
+		if platform.IsRegularFile(thumb) {
+			preview = thumb
+		} else {
+			preview, _ = s.takePreview(screen)
+		}
+		renders := make([]recentTake, 0)
+		for _, video := range bundle.RenderedVideos(path, outputDir) {
+			key := pathKey(video)
+			if activeVideos[key] {
+				continue
+			}
+			videos[key] = true
+			renders = append(renders, s.renderedChild(video, path))
+		}
+		sort.SliceStable(renders, func(i, j int) bool {
+			return renders[i].mtime > renders[j].mtime
+		})
+		takes = append(takes, recentTake{
+			path:     path,
+			preview:  preview,
+			duration: platform.DurationOf(screen),
+			size:     bundleSize(path),
+			mtime:    mtime,
+			exports:  []string{},
+			bundle:   true,
+			renders:  renders,
+		})
 	}
 
 	// Loose files: legacy MP4s, GIFs, and exports without a project.
@@ -241,91 +275,81 @@ func (s *Service) recentTakes(limit int) []recentTake {
 		if withheld[state.QuarantineKey(path)] {
 			continue
 		}
-		if real, ok := platform.CanonicalPath(path); ok {
-			if videos[real] || activeVideos[real] {
-				continue
-			}
-		} else if videos[path] || activeVideos[path] {
+		key := pathKey(path)
+		if videos[key] || activeVideos[key] {
 			continue
 		}
 		mtime := info.ModTime().Unix()
 		if mtime < 0 {
 			mtime = 0
 		}
-		candidates = append(candidates, candidate{mtime: mtime, path: path, video: path})
+		takes = append(takes, s.looseTake(path, mtime))
 	}
 
-	sort.SliceStable(candidates, func(i, j int) bool {
-		return candidates[i].mtime > candidates[j].mtime
+	sort.SliceStable(takes, func(i, j int) bool {
+		return takes[i].mtime > takes[j].mtime
 	})
-	if len(candidates) > limit {
-		candidates = candidates[:limit]
-	}
-
-	takes := make([]recentTake, 0, len(candidates))
-	for _, file := range candidates {
-		if file.bundle {
-			preview := ""
-			if file.video != "" {
-				preview, _ = s.takePreview(file.path)
-			} else {
-				thumb := filepath.Join(file.path, "thumb.jpg")
-				if platform.IsRegularFile(thumb) {
-					preview = thumb
-				} else {
-					preview, _ = s.takePreview(filepath.Join(file.path, "screen.mp4"))
-				}
-			}
-			source := filepath.Join(file.path, "screen.mp4")
-			if file.video != "" {
-				source = file.video
-			}
-			size := bundleSize(file.path)
-			if file.video != "" {
-				if info, err := os.Stat(file.video); err == nil {
-					size = info.Size()
-				}
-			}
-			takes = append(takes, recentTake{
-				path:     file.path,
-				video:    file.video,
-				preview:  preview,
-				duration: platform.DurationOf(source),
-				size:     size,
-				mtime:    file.mtime,
-				exports:  []string{},
-				bundle:   true,
-			})
-			continue
-		}
-		preview, _ := s.takePreview(file.path)
-		size := int64(0)
-		if info, err := os.Stat(file.path); err == nil {
-			size = info.Size()
-		}
-		variant := ""
-		if preset, ok := media.VariantOfTake(file.path); ok {
-			variant = preset.Key()
-		}
-		exports := make([]string, 0, len(media.Presets))
-		for _, preset := range media.Presets {
-			if platform.IsRegularFile(media.DefaultExportOutput(file.path, preset)) ||
-				(preset.IsContainer() && platform.IsRegularFile(media.LegacyContainerOutput(file.path, preset))) {
-				exports = append(exports, preset.Key())
-			}
-		}
-		takes = append(takes, recentTake{
-			path:     file.path,
-			video:    file.path,
-			preview:  preview,
-			duration: platform.DurationOf(file.path),
-			size:     size,
-			mtime:    file.mtime,
-			variant:  variant,
-			exports:  exports,
-		})
+	if len(takes) > limit {
+		takes = takes[:limit]
 	}
 	return takes
+}
+
+func (s *Service) looseTake(path string, mtime int64) recentTake {
+	preview, _ := s.takePreview(path)
+	size := int64(0)
+	if info, err := os.Stat(path); err == nil {
+		size = info.Size()
+	}
+	variant := ""
+	if preset, ok := media.VariantOfTake(path); ok {
+		variant = preset.Key()
+	}
+	exports := make([]string, 0, len(media.Presets))
+	for _, preset := range media.Presets {
+		if platform.IsRegularFile(media.DefaultExportOutput(path, preset)) ||
+			(preset.IsContainer() && platform.IsRegularFile(media.LegacyContainerOutput(path, preset))) {
+			exports = append(exports, preset.Key())
+		}
+	}
+	return recentTake{
+		path:     path,
+		video:    path,
+		preview:  preview,
+		duration: platform.DurationOf(path),
+		size:     size,
+		mtime:    mtime,
+		variant:  variant,
+		exports:  exports,
+	}
+}
+
+func (s *Service) renderedChild(video, bundleDir string) recentTake {
+	preview, _ := s.takePreview(video)
+	size := int64(0)
+	mtime := int64(0)
+	if info, err := os.Stat(video); err == nil {
+		size = info.Size()
+		mtime = info.ModTime().Unix()
+	}
+	if mtime < 0 {
+		mtime = 0
+	}
+	variant := ""
+	if preset, ok := media.VariantOfTake(video); ok {
+		variant = preset.Key()
+	}
+	return recentTake{
+		path:       video,
+		video:      video,
+		preview:    preview,
+		duration:   platform.DurationOf(video),
+		size:       size,
+		mtime:      mtime,
+		variant:    variant,
+		exports:    []string{},
+		bundlePath: bundleDir,
+	}
 }
 
 // bundleSize is the size of the files inside a bundle directory.

@@ -614,9 +614,23 @@ earlier takes are written beside a new recording.
   order. The row is replaced by the finished clip when it lands, so an export
   never appears as a normal row before it is complete.
 
+**History sections**
+
+- History uses the same section anatomy as Recording: an uppercase
+  `SectionMicroHeader`, then a `cardFill` / `cardBorder` section card with
+  `rowDivider` hairlines between rows.
+- Each top-level take is one section. A bundle section keeps the **Source
+  bundle** row first (its raw preview and **Not rendered** / **Unrendered**
+  meta) and lists every rendered output beneath it as an indented child row
+  with its own preview, duration, size, and relative time. Rendering adds a
+  child; it never replaces the source row. Loose legacy videos are one-row
+  sections. The Open folder and saving rows stay above the sections.
+
 **Take row**
 
-- Height `56`, radius `Style.cornerRadius`, clipped.
+- Height `56`, clipped. Standalone rows use `Style.cornerRadius`; embedded
+  section rows have no own fill, border, or radius.
+- Child rows indent `22` px from the leading edge; the preview stays `84 × 48`.
 - Thumbnail `84 × 48`, square, `PreserveAspectCrop`, async.
 - Fallback thumbnail: `0.08` foreground fill + play glyph at `title` size,
   `dim`.

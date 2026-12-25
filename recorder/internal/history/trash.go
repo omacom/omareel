@@ -69,12 +69,13 @@ func (s *Service) Trash(file string) (platform.Result, error) {
 		return platform.Result{}, nil
 	}
 
-	video, hasVideo := "", false
+	var videos []string
 	if isBundle {
 		outputDir := s.outputDir()
-		video, hasVideo = bundle.RenderedVideo(file, outputDir)
-		if hasVideo && !bundle.IsAllowedOutput(video, file, outputDir) {
-			video, hasVideo = "", false
+		for _, video := range bundle.RenderedVideos(file, outputDir) {
+			if bundle.IsAllowedOutput(video, file, outputDir) {
+				videos = append(videos, video)
+			}
 		}
 	}
 	trashed := platform.ToolAvailable("gio") && platform.RunOK("gio", "trash", "--", file) == nil
@@ -90,7 +91,7 @@ func (s *Service) Trash(file string) (platform.Result, error) {
 	platform.RemoveQuiet(preview)
 	platform.RemoveQuiet(cachePreview)
 	platform.RemoveQuiet(legacyPreview)
-	if hasVideo {
+	for _, video := range videos {
 		if platform.ToolAvailable("gio") {
 			_ = platform.RunOK("gio", "trash", "--", video)
 		} else {

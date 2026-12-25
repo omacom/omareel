@@ -90,8 +90,10 @@ Panel {
   readonly property var state: root.service && root.service.state
     ? root.service.state : Model.emptyState()
   readonly property var recents: root.service ? root.service.recents : []
-  readonly property var visibleRecents: Model.visibleRecents(
+  readonly property var historyView: Model.historyView(
     root.recents, root.pendingTrash, root.pendingRenames)
+  readonly property var historySections: root.historyView.sections
+  readonly property var visibleRecents: root.historyView.rows
   readonly property int elapsed: root.service ? root.service.elapsed : 0
   readonly property string status: Model.status(root.state)
   readonly property bool active: Model.isActive(root.state)
@@ -664,6 +666,19 @@ Panel {
   // the keyboard cursor keeps working while it is open. It anchors to the
   // row's menu button and floats over the history list.
   property bool takeMenuOpen: false
+  // Live TakeRow instances by their flat history row index, so keyboard menu
+  // and rename actions can anchor to rows nested inside section cards.
+  property var historyRowItems: ({})
+  function historyRowItem(index) {
+    return root.historyRowItems[String(index)] || null
+  }
+  function registerHistoryRow(index, item) {
+    root.historyRowItems[String(index)] = item
+  }
+  function unregisterHistoryRow(index, item) {
+    if (root.historyRowItems[String(index)] === item)
+      delete root.historyRowItems[String(index)]
+  }
   property var takeMenuRow: null
   property var takeMenuAnchor: null
   property int takeMenuIndex: 0
@@ -685,7 +700,8 @@ Panel {
     if (root.takeMenuRow && String(root.takeMenuRow.video || "") !== "")
       items.push({ key: "play", label: "Play video", glyph: "󰐊", shortcut: "v" })
     items.push({ key: "edit", label: "Edit take", glyph: "󰆐", shortcut: "e" })
-    items.push({ key: "rename", label: "Rename", glyph: "󰏫", shortcut: "n" })
+    if (!(root.takeMenuRow && String(root.takeMenuRow.bundlePath || "") !== ""))
+      items.push({ key: "rename", label: "Rename", glyph: "󰏫", shortcut: "n" })
     items.push({
       key: "trash",
       label: root.trashArmedPath !== "" && root.takeMenuRow
@@ -1412,11 +1428,12 @@ Panel {
       root.openEmptyEditor()
       return
     }
-    if (!Model.isBundle(row.path)) {
+    var target = String(row.bundlePath || row.path || "")
+    if (!Model.isBundle(target)) {
       root.setNotice("Only .reel takes open in the editor. This older take plays in mpv.", true)
       return
     }
-    editProc.command = ["reel", "edit", String(row.path)]
+    editProc.command = ["reel", "edit", target]
     editProc.running = true
   }
 
@@ -1534,8 +1551,8 @@ Panel {
 
   function renameSelected() {
     var row = root.selectedTake()
-    if (!row || root.renameInFlightPath !== "") return
-    var item = takesRepeater.itemAt(root.selectedIndex - 1)
+    if (!row || root.renameInFlightPath !== "" || String(row.bundlePath || "") !== "") return
+    var item = root.historyRowItem(root.selectedIndex)
     if (item && typeof item.openRename === "function") item.openRename()
   }
 
@@ -1571,6 +1588,22 @@ Panel {
       root.closeTakeMenu()
       root.trashTake(row)
     }
+  }
+
+  function historyRowTitle(row, child) {
+    if (!child && row && row.bundle === true) return "Source bundle"
+    if (!child && row) return "Video"
+    return Model.takeTitle(row)
+  }
+
+  function historyRowMeta(row, child) {
+    if (!child && row && row.bundle === true) {
+      var renders = Array.isArray(row.renders) ? row.renders.length : 0
+      if (renders === 0) return "Not rendered"
+      var meta = Model.takeMeta(row, root.historyTick)
+      return meta !== "" ? "Unrendered · " + meta : "Unrendered"
+    }
+    return Model.takeMeta(row, root.historyTick)
   }
 
   function selectedTake() {
@@ -3153,15 +3186,64 @@ Panel {
               }
 
               Repeater {
-                id: takesRepeater
-                model: root.visibleRecents
+                model: root.historySections
 
-                TakeRow {
+                Column {
+                  id: historySection
                   required property var modelData
-                  required property int index
                   width: parent.width
-                  row: modelData
-                  rowIndex: index + 1
+                  spacing: Style.space(5)
+
+                  SectionMicroHeader {
+                    width: parent.width
+                    visible: String(historySection.modelData.title || "") !== ""
+                    text: String(historySection.modelData.title || "")
+                    elide: Text.ElideRight
+                  }
+
+                  Rectangle {
+                    width: parent.width
+                    implicitHeight: historySectionCol.implicitHeight
+                    radius: root.panelRadius
+                    color: root.cardFill
+                    border.width: 1
+                    border.color: root.cardBorder
+                    clip: true
+
+                    Column {
+                      id: historySectionCol
+                      width: parent.width
+                      spacing: 0
+
+                      Repeater {
+                        model: historySection.modelData.rows
+
+                        Column {
+                          id: historyEntry
+                          required property var modelData
+                          required property int index
+                          width: parent.width
+                          spacing: 0
+
+                          Rectangle {
+                            visible: index > 0
+                              && root.removingPath !== String(historyEntry.modelData.row.path || "")
+                            width: parent.width
+                            height: 1
+                            color: root.rowDivider
+                          }
+
+                          TakeRow {
+                            width: parent.width
+                            row: historyEntry.modelData.row
+                            rowIndex: historyEntry.modelData.rowIndex
+                            child: historyEntry.modelData.child === true
+                            embedded: true
+                          }
+                        }
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -3699,7 +3781,7 @@ Panel {
       }
       var row = root.selectedTake()
       if (!row) return
-      var item = takesRepeater.itemAt(root.selectedIndex - 1)
+      var item = root.historyRowItem(root.selectedIndex)
       if (item && typeof item.openMenu === "function") item.openMenu()
     }
 
@@ -4161,6 +4243,8 @@ Panel {
     id: take
     property var row: null
     property int rowIndex: 0
+    property bool embedded: false
+    property bool child: false
 
     readonly property bool armed: root.trashArmedPath !== "" && root.trashArmedPath === String(row.path || "")
     readonly property bool needsRender: Model.needsRender(row)
@@ -4195,9 +4279,14 @@ Panel {
       start: take.beginDrag
     }
 
+    Component.onCompleted: root.registerHistoryRow(take.rowIndex, take)
+    onRowIndexChanged: root.registerHistoryRow(take.rowIndex, take)
     // A refresh can also replace the row mid-drag. It cannot see the drop any
     // more, so close now rather than leave the panel up and letting clicks by.
-    Component.onDestruction: if (take.dragging) Qt.callLater(root.close)
+    Component.onDestruction: {
+      root.unregisterHistoryRow(take.rowIndex, take)
+      if (take.dragging) Qt.callLater(root.close)
+    }
 
     function dropRequest() {
       take.pressing = false
@@ -4259,10 +4348,11 @@ Panel {
     foreground: root.foreground
     accent: root.accent
     fill: root.cursorFill
-    color: hasCursor ? root.cursorFill : root.cardFill
-    borderSpec: Border.flat(hasCursor ? root.accent : root.cardBorder, 1)
+    color: hasCursor ? root.cursorFill : (take.embedded ? "transparent" : root.cardFill)
+    borderSpec: take.embedded ? Border.none()
+      : Border.flat(hasCursor ? root.accent : root.cardBorder, 1)
     implicitHeight: removing ? 0 : Style.space(56)
-    radius: root.panelRadius
+    radius: take.embedded ? 0 : root.panelRadius
     clip: true
     opacity: removing ? 0 : 1
     Behavior on opacity {
@@ -4274,7 +4364,7 @@ Panel {
 
     Row {
       anchors.fill: parent
-      anchors.leftMargin: Style.space(8)
+      anchors.leftMargin: Style.space(take.child ? 22 : 8)
       anchors.rightMargin: Style.space(8)
       spacing: Style.space(9)
 
@@ -4324,7 +4414,7 @@ Panel {
 
         Text {
           textFormat: Text.PlainText
-          text: Model.takeTitle(take.row)
+          text: root.historyRowTitle(take.row, take.child)
           color: root.foreground
           font.family: root.fontFamily
           font.pixelSize: Style.font.body
@@ -4335,9 +4425,7 @@ Panel {
 
         Text {
           textFormat: Text.PlainText
-          text: take.needsRender
-            ? "Not rendered"
-            : Model.takeMeta(take.row, root.historyTick)
+          text: root.historyRowMeta(take.row, take.child)
           color: take.armed ? root.urgent : root.dim
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption

@@ -133,4 +133,52 @@ TestCase {
     compare(out[1].path, "/videos/c.mp4")
     compare(rows[0].path, "/videos/a.mp4")
   }
+
+  function test_historyViewKeepsBundleAndRendersAsChildren() {
+    var rows = [
+      {
+        path: "/videos/a.reel", bundle: true, video: "",
+        renders: [
+          { path: "/videos/a.mp4", video: "/videos/a.mp4", bundlePath: "/videos/a.reel" },
+          { path: "/videos/a.gif", video: "/videos/a.gif", bundlePath: "/videos/a.reel" }
+        ]
+      },
+      { path: "/videos/loose.mp4", video: "/videos/loose.mp4" },
+      { path: "/videos/c.reel", bundle: true, video: "", renders: [] }
+    ]
+    var view = Model.historyView(rows, {}, {})
+    compare(view.sections.length, 3)
+    compare(view.sections[0].title, "a")
+    compare(view.sections[0].rows.length, 3)
+    compare(view.sections[0].rows[0].child, false)
+    compare(view.sections[0].rows[0].rowIndex, 1)
+    compare(view.sections[0].rows[0].row.path, "/videos/a.reel")
+    compare(view.sections[0].rows[1].child, true)
+    compare(view.sections[0].rows[1].row.path, "/videos/a.mp4")
+    compare(view.sections[0].rows[2].row.path, "/videos/a.gif")
+    compare(view.sections[0].rows[2].rowIndex, 3)
+    compare(view.sections[1].rows[0].row.path, "/videos/loose.mp4")
+    compare(view.sections[1].rows[0].rowIndex, 4)
+    compare(view.sections[2].rows[0].row.path, "/videos/c.reel")
+    compare(view.sections[2].rows[0].rowIndex, 5)
+    compare(view.rows.length, 5)
+  }
+
+  function test_historyViewTrashChildKeepsSourceBundle() {
+    var rows = [{
+      path: "/videos/a.reel", bundle: true, video: "",
+      renders: [
+        { path: "/videos/a.mp4", video: "/videos/a.mp4", bundlePath: "/videos/a.reel" },
+        { path: "/videos/a.gif", video: "/videos/a.gif", bundlePath: "/videos/a.reel" }
+      ]
+    }]
+    var view = Model.historyView(rows, { "/videos/a.mp4": true }, {})
+    compare(view.sections.length, 1)
+    compare(view.sections[0].rows.length, 2)
+    compare(view.sections[0].rows[0].row.path, "/videos/a.reel")
+    compare(view.sections[0].rows[1].row.path, "/videos/a.gif")
+    view = Model.historyView(rows, { "/videos/a.reel": true }, {})
+    compare(view.sections.length, 0)
+    compare(view.rows.length, 0)
+  }
 }

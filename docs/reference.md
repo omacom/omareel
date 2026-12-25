@@ -27,7 +27,7 @@ its own:
 | `reel replay stop` | Stop the buffer without saving it |
 | `reel replay save` | Save the whole buffer as a take |
 | `reel replay ensure` | Arm the buffer when `replayBuffer` is on |
-| `reel recent [--json] [--limit N]` | List recent takes; the default limit is 8 |
+| `reel recent [--json] [--limit N]` | List recent takes (bundles carry their rendered outputs in `renders`); the default limit is 8 |
 | `reel audio-devices [--json]` | List audio capture devices available to the active recorder |
 | `reel trash <file>` | Move a take to the trash |
 | `reel thumbnails [--limit N]` | Generate missing thumbnails for recent takes |
@@ -526,9 +526,15 @@ A bundle is the normal output. For normal takes `screen.mp4` is cursor-free
 `input.jsonl` holds the pointer and shortcut events, and `capture.json` anchors
 the first frame and marks new takes `raw` so the saved render keeps only the
 capture, manual zooms, and cursor. By default the save pass publishes the bundle
-only: the panel shows a take that has no rendered video yet as **Not rendered**;
-activating any take opens it in the editor, where exporting renders and publishes
-the MP4, and a rendered take offers **Play video** in its take menu.
+only: History groups each bundle as a section with the **Source bundle** row
+kept in place (showing **Not rendered** until it has exports, then
+**Unrendered** with its raw preview) and every rendered MP4/GIF listed beneath
+it as an indented child row with its own preview. Rendering adds a child; it
+never replaces the source bundle. Activating the source opens it in the editor,
+where exporting renders and publishes an MP4 or GIF; activating a rendered child
+plays it, and its menu can play, edit the source bundle, or delete that child.
+`reel recent --json` carries the children in each bundle's `renders` array and
+their `bundlePath` points back to the source bundle.
 **Open editor after saving** is on by default, so the editor opens as soon as
 the bundle is saved. Turn it off to leave the take in history. `render.json` in an older bundle records a video a previous version
 rendered automatically, so `reel play <take>` plays the rendered video (or the raw capture
