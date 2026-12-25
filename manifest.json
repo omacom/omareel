@@ -122,57 +122,6 @@
         "description": "Seconds shown before the recording starts."
       },
       {
-        "key": "fps",
-        "type": "enum",
-        "label": "Frame rate",
-        "options": [
-          30,
-          60,
-          120
-        ],
-        "defaultValue": 60
-      },
-      {
-        "key": "quality",
-        "type": "enum",
-        "label": "Quality",
-        "options": [
-          "very_low",
-          "low",
-          "medium",
-          "high",
-          "very_high",
-          "ultra"
-        ],
-        "defaultValue": "very_high"
-      },
-      {
-        "key": "codec",
-        "type": "enum",
-        "label": "Video codec",
-        "options": [
-          "auto",
-          "h264",
-          "hevc",
-          "av1"
-        ],
-        "defaultValue": "auto"
-      },
-      {
-        "key": "resolution",
-        "type": "enum",
-        "label": "Resolution cap",
-        "options": [
-          "0x0",
-          "3840x2160",
-          "2560x1440",
-          "1920x1080",
-          "1280x720"
-        ],
-        "defaultValue": "1920x1080",
-        "description": "Caps the capture at the chosen size; 0x0 keeps the crop or monitor at native size."
-      },
-      {
         "key": "exportQuality",
         "type": "string",
         "label": "Export quality",

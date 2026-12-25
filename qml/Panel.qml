@@ -535,10 +535,6 @@ Panel {
   readonly property var recordingSettingRows: [
     { key: "desktopAudio", label: "Desktop audio", glyph: "󰕾", section: "Audio" },
     { key: "microphoneAudio", label: "Microphone", glyph: "󰍬" },
-    { key: "fps", label: "Frame rate", glyph: "󰈰", section: "Video" },
-    { key: "quality", label: "Capture quality", glyph: "󰓅" },
-    { key: "codec", label: "Video codec", glyph: "󰅴" },
-    { key: "resolution", label: "Resolution", glyph: "󰍹" },
     { key: "countdown", label: "Countdown", glyph: "󰔛", section: "Capture" },
     { key: "webcam", label: "Webcam corner", glyph: "󰄀" },
     { key: "manualZoom", label: "Manual zoom", glyph: "󰍉", section: "Effects" },
@@ -591,6 +587,8 @@ Panel {
   // binding; the value itself is never used.
   property int historyTick: 0
   property bool typingPrefix: false
+  // Vim-style gg waits briefly for a second g before jumping to the top.
+  property bool gotoTopArmed: false
   property bool typingReplaySeconds: false
   property bool replaySecondsFocus: false
   property string focusSection: "primary"
@@ -723,6 +721,13 @@ Panel {
       root.discardArmed = false
       root.trashArmedPath = ""
     }
+  }
+
+  Timer {
+    id: gotoTopTimer
+    interval: 700
+    repeat: false
+    onTriggered: root.gotoTopArmed = false
   }
 
   // Keep the history's "just now / 5m ago" labels honest while the page is
@@ -1788,6 +1793,29 @@ Panel {
       return
     }
     root.selectedIndex = delta > 0 ? 0 : Math.max(0, root.sectionCount(root.focusSection) - 1)
+  }
+
+  // gg and G jump to the first or last selectable row of the active page:
+  // settings/device rows on Recording and Devices, and the folder/takes list
+  // on History. Disabled rows are skipped while seeking the end.
+  function moveToPageEdge(toEnd) {
+    root.clearHover()
+    root.beginKeyboardScroll()
+    root.cursorActive = true
+    if (root.page === "history") {
+      root.focusSection = "recents"
+      var count = root.sectionCount("recents")
+      root.selectedIndex = toEnd ? Math.max(0, count - 1) : 0
+      return
+    }
+    root.focusSection = "settings"
+    var rows = root.activeRows()
+    var disabled = root.page === "devices" ? ({}) : root.disabledSettingsMap()
+    var index = toEnd
+      ? Model.nextEnabledIndex(rows, rows.length, -1, disabled)
+      : Model.nextEnabledIndex(rows, -1, 1, disabled)
+    if (index < 0) index = toEnd ? Math.max(0, rows.length - 1) : 0
+    root.settingsIndex = index
   }
 
   function moveCursor(dx, dy) {
@@ -3684,6 +3712,27 @@ Panel {
 
       // Letter shortcuts follow the key's position on non-Latin layouts.
       var text = Model.shortcutText(event.text, event.nativeScanCode)
+      if (root.gotoTopArmed && text !== "g") {
+        root.gotoTopArmed = false
+        gotoTopTimer.stop()
+      }
+      if (!root.takeMenuOpen && text === "G") {
+        root.moveToPageEdge(true)
+        event.accepted = true
+        return
+      }
+      if (!root.takeMenuOpen && text === "g") {
+        if (root.gotoTopArmed) {
+          root.gotoTopArmed = false
+          gotoTopTimer.stop()
+          root.moveToPageEdge(false)
+        } else {
+          root.gotoTopArmed = true
+          gotoTopTimer.restart()
+        }
+        event.accepted = true
+        return
+      }
       // q closes an open menu before it closes the panel. Rename and the
       // prefix field set `blocked`, so a q typed into those fields stays text.
       if (text === "q") {
