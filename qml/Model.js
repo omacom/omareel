@@ -57,11 +57,10 @@ function parseStateSafe(text) {
 function parseRecent(text) {
   try {
     var payload = object(JSON.parse(String(text || "{}") || "{}"))
-    var list = payload.recordings
-    if (!Array.isArray(list)) return []
+    var rows = list(payload.recordings)
     var clean = []
-    for (var i = 0; i < list.length; i++) {
-      var row = object(list[i])
+    for (var i = 0; i < rows.length; i++) {
+      var row = object(rows[i])
       if (typeof row.path === "string" && row.path.length > 0) clean.push(row)
     }
     return clean
@@ -87,11 +86,10 @@ function isActive(state) {
 // Save jobs are independent of the recording state. A new take may run while
 // any number of earlier takes are still being written.
 function saves(state) {
-  var list = object(state).saves
-  if (!Array.isArray(list)) return []
+  var jobs = list(object(state).saves)
   var clean = []
-  for (var i = 0; i < list.length; i++) {
-    var job = object(list[i])
+  for (var i = 0; i < jobs.length; i++) {
+    var job = object(jobs[i])
     var file = String(job.file || "")
     var output = String(job.output || "")
     if (file === "" && output === "") continue
@@ -330,6 +328,23 @@ function renderFormats(row) {
   return formats
 }
 
+// Changed shell-widget settings compared with the previous snapshot, excluding
+// the entry id. Returns null when nothing changed so the caller does not write
+// a redundant config update.
+function settingsPatch(previous, next) {
+  var before = object(previous)
+  var after = object(next)
+  var patch = {}
+  var changed = false
+  for (var key in after) {
+    if (key === "id") continue
+    if (before[key] === after[key]) continue
+    patch[key] = after[key]
+    changed = true
+  }
+  return changed ? patch : null
+}
+
 // History rows in display order: one row per top-level take. Rendered outputs
 // remain attached to their bundle in `renders` instead of becoming rows of
 // their own. Pending trash hides the top-level row and optimistic renames apply
@@ -362,9 +377,9 @@ function publishedPath(path) {
 function savingLanded(rows, path) {
   var wanted = String(path || "")
   if (wanted === "") return false
-  var list = Array.isArray(rows) ? rows : []
-  for (var i = 0; i < list.length; i++) {
-    if (String(object(list[i]).path || "") === wanted) return true
+  var items = list(rows)
+  for (var i = 0; i < items.length; i++) {
+    if (String(object(items[i]).path || "") === wanted) return true
   }
   return false
 }

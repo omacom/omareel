@@ -152,7 +152,10 @@ Panel {
   }
   readonly property bool savingTake: savingRowsModel.count > 0
   readonly property int savingCount: savingRowsModel.count
-  readonly property string savingTakePath: String(root.state.file || "")
+  // The published output (bundle directory) is the History row path; the state
+  // file is the temporary capture inside that bundle while finalizing.
+  readonly property string savingTakePath: String(
+    root.state.output || root.state.file || "")
   readonly property int recentsVersion: root.service
     ? root.service.recentVersion : 0
 
@@ -641,6 +644,23 @@ Panel {
   property int configRevision: 0
   property int configShowRevision: 0
   property bool configShowQueued: false
+  property bool configOutputDirty: false
+  // Shell widget settings and reel.json share these values. Track the last
+  // snapshot so live changes from the shell settings form can be written to
+  // reel.json without echoing engine refreshes back to disk.
+  property var settingsSynced: null
+  property bool updatingSettings: false
+  onSettingsChanged: {
+    var after = root.settingsValues(root.settings)
+    var before = root.settingsSynced
+    root.settingsSynced = after
+    if (root.updatingSettings || before === null) return
+    var patch = Model.settingsPatch(before, after)
+    if (patch === null) return
+    if (patch.outputDir !== undefined) root.configOutputDirty = true
+    root.configRevision++
+    root.queueConfig(patch)
+  }
   property bool replayPending: false
   property bool replayPendingOn: false
   property var lastActionArgs: []
@@ -1071,12 +1091,22 @@ Panel {
     }
   }
 
+  function settingsValues(source) {
+    var copy = {}
+    var raw = source || ({})
+    for (var key in raw) if (key !== "id") copy[key] = raw[key]
+    return copy
+  }
+
   function writeSetting(key, value) {
     var entry = { id: root.moduleName }
     var source = root.settings || ({})
     for (var k in source) if (k !== "id") entry[k] = source[k]
     entry[key] = value
+    root.updatingSettings = true
     root.settings = entry
+    root.settingsSynced = root.settingsValues(entry)
+    root.updatingSettings = false
 
     if (root.bar && root.bar.shell && typeof root.bar.shell.updateEntryInline === "function")
       root.bar.shell.updateEntryInline(root.moduleName, entry)
@@ -1277,12 +1307,10 @@ Panel {
   // ---------- actions -----------------------------------------------------
 
   function startArgs(target) {
-    // Forward panel and shell-schema choices. Capture and export keys the
-    // panel does not edit (fps, quality, codec, resolution, cursor) are left
-    // to the engine so it reads the latest reel.json, including changes made
-    // by the editor or `reel config`. `exportQuality` and `outputDir` are also
-    // shell schema values with no panel row persisting them, so they must be
-    // forwarded here when changed in the shell settings.
+    // Forward the choices the panel's own rows edit. Everything else (including
+    // schema-only shell settings such as outputDir and exportQuality, which the
+    // settings change handler persists to reel.json) is read fresh by the
+    // engine, so a stale cache cannot override the editor or `reel config`.
     var args = [
       "reel", "start",
       "--desktop-audio", root.currentValue("desktopAudio"),
@@ -1292,8 +1320,6 @@ Panel {
       "--webcam", root.currentValue("webcam"),
       "--webcam-device", root.valueString("webcamDevice", ""),
       "--countdown", String(root.currentValue("countdown")),
-      "--export-quality", root.currentValue("exportQuality"),
-      "--output-dir", root.valueString("outputDir", ""),
       "--filename-prefix", root.valueString("filenamePrefix", ""),
       "--manual-zoom", root.currentValue("manualZoom"),
       "--open-editor", root.currentValue("openEditor")
@@ -5517,7 +5543,10 @@ Panel {
       var source = root.settings || ({})
       for (var k in source) if (k !== "id") entry[k] = source[k]
       for (var key in parsed) entry[key] = parsed[key]
+      root.updatingSettings = true
       root.settings = entry
+      root.settingsSynced = root.settingsValues(entry)
+      root.updatingSettings = false
       if (root.bar && root.bar.shell && typeof root.bar.shell.updateEntryInline === "function")
         root.bar.shell.updateEntryInline(root.moduleName, entry)
     }
@@ -5531,6 +5560,9 @@ Panel {
       if (code !== 0) {
         var message = String(configErr.text || "").trim()
         root.setNotice(message.replace(/^reel:\s*/, "") || "Settings saved in the bar, but reel.json did not update.", true)
+      } else if (root.configOutputDirty) {
+        root.configOutputDirty = false
+        if (root.service) root.service.refresh()
       }
       root.flushConfig()
     }

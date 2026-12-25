@@ -72,6 +72,25 @@ TestCase {
     compare(exports[1].preset, "")
   }
 
+  function test_saveJobsAndHistoryAcceptListLikeValuesFromQml() {
+    var state = {
+      saves: {
+        length: 1,
+        0: { id: "s", kind: "save", file: "/videos/take.reel/screen.capture.mp4", output: "/videos/take.reel" }
+      }
+    }
+    var jobs = Model.saves(state)
+    compare(jobs.length, 1)
+    compare(jobs[0].output, "/videos/take.reel")
+    compare(Model.savingLanded({
+      length: 1,
+      0: { path: "/videos/take.reel" }
+    }, "/videos/take.reel"), true)
+    compare(Model.parseRecent(JSON.stringify({
+      recordings: { length: 1, 0: { path: "/videos/take.reel" } }
+    })).length, 1)
+  }
+
   function test_saveJobsAreIndependentOfTheRecordingState() {
     var jobs = Model.saves({
       status: "recording",

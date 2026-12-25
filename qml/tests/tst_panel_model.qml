@@ -82,6 +82,23 @@ TestCase {
     compare(Model.parseReplaySeconds("").ok, false)
   }
 
+  function test_settingsPatchReportsOnlyChangedShellValues() {
+    compare(Model.settingsPatch(
+      { id: "reel", outputDir: "/old", exportQuality: "social" },
+      { id: "reel", outputDir: "/new", exportQuality: "social" }
+    ), { outputDir: "/new" })
+    compare(Model.settingsPatch(
+      { outputDir: "/same", exportQuality: "studio" },
+      { outputDir: "/same", exportQuality: "studio" }
+    ), null)
+    var patch = Model.settingsPatch(
+      { outputDir: "/old" },
+      { outputDir: "", exportQuality: "studio" }
+    )
+    compare(patch.outputDir, "")
+    compare(patch.exportQuality, "studio")
+  }
+
   function test_truthyReadsStoredSwitchValues() {
     compare(Model.truthy(true), true)
     compare(Model.truthy(false), false)
