@@ -492,7 +492,7 @@ The two pages are `Recording` and `History`.
 
 | Destination | Belongs here | Does not belong |
 | :--- | :--- | :--- |
-| Recording | Audio: desktop audio, microphone. Capture: countdown, webcam corner. Effects: manual zoom. Replay: replay buffer, buffer length. Devices: Input devices. Saving: saved notification, open editor after saving, filename prefix, recordings path | Pointer style, show cursor, capture quality, frame rate, resolution, clicks, click zooms, shortcuts, framing, or export settings |
+| Recording | Audio: desktop audio, microphone. Video: frame rate, capture quality, video codec, resolution cap. Capture: countdown, webcam corner. Effects: manual zoom, record cursor. Replay: replay buffer, buffer length, buffer frame rate, buffer storage. Devices: Input devices. Saving: saved notification, open editor after saving, filename prefix, recordings path | Pointer style, show cursor, clicks, click zooms, shortcuts, framing, or export settings |
 | History | Takes, the recordings folder, take actions | Settings of any kind |
 
 Rules:
@@ -501,12 +501,12 @@ Rules:
   `Shift+Tab` (`s` remains a keyboard-only shortcut to focus settings rows).
 - If a setting fits nowhere, challenge the setting before adding a surface.
 - Put the most frequently changed setting first. Recording follows
-  Audio, Capture, Effects, Replay, Devices, Saving.
+  Audio, Video, Capture, Effects, Replay, Devices, Saving.
 - Effects holds manual zoom, the live on-by-default control. Click zooms, the
   click ring, shortcut pills, and Show cursor belong to the editor.
-- Capture frame rate, resolution, and quality stay engine settings (60 fps, a
-  1080p cap, and Very high by default), changed with `reel config`, not panel
-  rows. The export dialog has its own frame rate, size, and quality.
+- Capture frame rate, resolution, quality, and codec have Recording → Video
+  rows (60 fps, a 1080p cap, Very high, and Auto by default). The export dialog
+  has its own frame rate, size, and quality.
 - The editor owns the look of a take: pointer style, whether the pointer is
   shown, clicks, keystrokes, framing, and export. The panel records a
   cursor-free take and keeps the capture settings; the recorder freezes the

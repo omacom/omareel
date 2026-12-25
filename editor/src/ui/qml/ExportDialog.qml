@@ -19,37 +19,29 @@ Dialog {
     property int heightValue: 1080
     property int fpsValue: 60
     property string qualityValue: "social"
-    // The take's height. Native follows the source; the standard heights stay
-    // available for a smaller share copy.
+    // The panel's shared output size. Native follows the take; the standard
+    // heights stay available for a smaller share copy or an upscale.
     readonly property var sourceHeight: editor.sourceHeight > 0 ? editor.sourceHeight : 1080
     property string outputPath: editor.defaultExportPath(format)
     property string successPath: ""
     property string pickerError: ""
     property var previewGrab: null
     property url previewUrl: ""
-    // The output sizes the take can actually provide: Native plus the smaller
-    // standard heights. Upscaling a smaller capture adds no detail, so taller
-    // choices are not offered.
     readonly property var heights: {
+        if (format !== "mp4")
+            return [{label:"480p",value:480},{label:"720p",value:720},{label:"1080p",value:1080}]
         const options = [{label: "Native", value: root.sourceHeight}]
-        const standards = format === "mp4" ? [2160, 1440, 1080, 720] : [1080, 720, 480]
+        const standards = [2160, 1440, 1080, 720]
         for (let i = 0; i < standards.length; ++i) {
             const value = standards[i]
-            if (value >= root.sourceHeight) continue
+            if (value === root.sourceHeight) continue
             options.push({label: value === 2160 ? "4K" : value + "p", value: value})
         }
         return options
     }
-    readonly property var rates: {
-        const choices = format === "mp4" ? [30, 60, 120] : [15, 20, 30]
-        const ceiling = Math.round(editor.captureFps || editor.fps || 0)
-        const options = []
-        for (let i = 0; i < choices.length; ++i) {
-            if (ceiling <= 0 || choices[i] <= ceiling + 0.5)
-                options.push({label: String(choices[i]), value: choices[i]})
-        }
-        return options.length > 0 ? options : [{label: String(choices[0]), value: choices[0]}]
-    }
+    readonly property var rates: format === "mp4"
+        ? [{label:"30",value:30},{label:"60",value:60},{label:"120",value:120}]
+        : [{label:"15",value:15},{label:"20",value:20},{label:"30",value:30}]
     readonly property var qualities: [
         {label:"Web",value:"web",caption:"Compact files for quick sharing."},
         {label:"Social",value:"social",caption:"Balanced size and crisp motion."},

@@ -196,18 +196,18 @@ recorder. Unset keys fall back to the panel defaults above.
 
 | Key | Panel row | Editor control |
 | --- | --- | --- |
-| `fps` | — | Export → Frame rate |
-| `quality` | — | — |
+| `fps` | Recording → Frame rate | Export → Frame rate |
+| `quality` | Recording → Capture quality | — |
 | `exportQuality` | — | Export → Quality |
-| `resolution` | — | Export → Resolution |
+| `resolution` | Recording → Resolution | Export → Resolution |
 | `openEditor` | Recording → Open editor after saving | — |
-| `cursor` | — | Cursor → Show cursor |
+| `cursor` | Recording → Record cursor | Cursor → Show cursor |
 
-`fps` and `resolution` are capture settings and have no panel row. Fresh
-installs default to 60 fps and a 1080p cap (`resolution`: `1920x1080`); change
-raw capture with `reel config set fps 120` or
-`reel config set resolution 0x0` (Native). A stored `fps` or `resolution` is
-kept, including `0x0` (Native) and 120 fps; an older file still on the previous
+`fps` and `resolution` are capture settings exposed under Recording → Video,
+and can also be changed with `reel config set fps 120` or
+`reel config set resolution 0x0` (Native). Fresh installs default to 60 fps and
+a 1080p cap (`resolution`: `1920x1080`). A stored `fps` or `resolution` is kept,
+including `0x0` (Native) and 120 fps; an older file still on the previous
 untouched `0x0` default moves to 1080p once. The replay buffer follows the same
 capture frame rate and resolution cap.
 
@@ -217,7 +217,7 @@ manual-zoom take). The editor starts a new project from those values. Changing
 the export frame rate or size stays in that take's `project.json`; only the
 export quality preset (`exportQuality`) is written back to `reel.json`, so a
 small share export never lowers what the next take captures. The export dialog
-offers only sizes and frame rates the take can actually provide (no upscaling).
+offers the full standard sizes and frame rates, including upscaling when chosen.
 
 The old `~/.config/reel/settings.json`, `~/.config/omareel/settings.json`, and
 `~/.config/omarecord/settings.json` are migration sources only. The recorder
@@ -335,10 +335,10 @@ in `reel.json`, with the click ring **Circle** by default.
 
 All capture keys are Go-recorder settings: desktop audio, microphone, webcam,
 countdown, frame rate, resolution, replay, recordings folder, filename prefix,
-and whether the editor opens after a save. Frame rate, resolution, and capture
-quality are not panel rows: they stay at 60 fps, a 1080p cap, and Very high by
-default and are changed with `reel config set fps`, `reel config set resolution`,
-and `reel config set quality`.
+and whether the editor opens after a save. Frame rate, quality, codec, and
+resolution are Recording → Video rows; they also accept `reel config set fps`,
+`reel config set quality`, `reel config set codec`, and `reel config set
+resolution`.
 The recorder also freezes the take's **export quality** into `capture.json`, and
 the editor starts its export dialog from it. Changing the dialog's frame rate or
 size stays in that take's `project.json`; only the export quality writes

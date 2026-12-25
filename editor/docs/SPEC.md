@@ -89,9 +89,10 @@ project.json        editor state, see §3. Created on first open with defaults; 
                     Export frame rate and size stay in this project.
                     A take recorded with an output preset starts its export dialog
                     from its captured frame rate and size and its export quality; the
-                    values are frozen in capture.json (or in the recorder-written
-                    project.json) so opening a take later does not borrow the panel's
-                    current settings.
+                    export dialog still offers the full standard frame rates and
+                    sizes. Values are frozen in capture.json (or in the
+                    recorder-written project.json) so opening a take later does not
+                    borrow the panel's current settings.
 thumb.jpg           first-frame thumbnail for the open window and history.
 ```
 

@@ -351,7 +351,9 @@ Panel {
   function disabledSettingsMap() {
     return {
       "replayBuffer": !root.replayAvailable,
-      "replayLength": !root.replayAvailable || root.currentValue("replayBuffer") !== "on"
+      "replayLength": !root.replayAvailable || root.currentValue("replayBuffer") !== "on",
+      "replayFps": !root.replayAvailable || root.currentValue("replayBuffer") !== "on",
+      "replayStorage": !root.replayAvailable || root.currentValue("replayBuffer") !== "on"
     }
   }
 
@@ -361,7 +363,8 @@ Panel {
 
   function settingDependencyHint(key) {
     if (!root.settingDisabled(key)) return ""
-    if (key === "replayBuffer" || key === "replayLength")
+    if (key === "replayBuffer" || key === "replayLength"
+        || key === "replayFps" || key === "replayStorage")
       return root.replayAvailable ? "Buffer off" : "Needs gpu-screen-recorder"
     return ""
   }
@@ -532,11 +535,18 @@ Panel {
   readonly property var recordingSettingRows: [
     { key: "desktopAudio", label: "Desktop audio", glyph: "󰕾", section: "Audio" },
     { key: "microphoneAudio", label: "Microphone", glyph: "󰍬" },
+    { key: "fps", label: "Frame rate", glyph: "󰈰", section: "Video" },
+    { key: "quality", label: "Capture quality", glyph: "󰓅" },
+    { key: "codec", label: "Video codec", glyph: "󰅴" },
+    { key: "resolution", label: "Resolution", glyph: "󰍹" },
     { key: "countdown", label: "Countdown", glyph: "󰔛", section: "Capture" },
     { key: "webcam", label: "Webcam corner", glyph: "󰄀" },
     { key: "manualZoom", label: "Manual zoom", glyph: "󰍉", section: "Effects" },
+    { key: "cursor", label: "Record cursor", glyph: "󰍽" },
     { key: "replayBuffer", label: "Replay buffer", glyph: "󰑓", section: "Replay" },
     { key: "replayLength", label: "Buffer length", glyph: "󰔛" },
+    { key: "replayFps", label: "Buffer frame rate", glyph: "󰈰" },
+    { key: "replayStorage", label: "Buffer storage", glyph: "󰋊" },
     { key: "inputDevices", label: "Input devices", glyph: "󰍰", section: "Devices", kind: "page" },
     { key: "notifications", label: "Saved notification", glyph: "󰂚", section: "Saving" },
     { key: "openEditor", label: "Open editor after saving", glyph: "󰆐" }
