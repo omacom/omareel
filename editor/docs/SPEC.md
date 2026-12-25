@@ -284,9 +284,9 @@ Layers (bottom → top):
 1. Background: color / gradient / image (cover) with optional blur (`MultiEffect`).
 2. Frame: the video rect, positioned with padding, rounded corners (`layer.enabled` + mask or
    `MultiEffect` maskSource), drop shadow (`MultiEffect` shadow).
-3. Zoom: the *whole stage* (frame + cursor) is scaled about the zoom center. Implement as a
-   transform on a container Item: `scale = level`, `transformOrigin` computed from `center`.
-   Background stays static (the reference app behavior).
+3. Zoom: the video content and cursor inside the frame are scaled about the zoom center,
+   clipped to the fixed frame; the frame shape/border/shadow and background stay static. With
+   no background the frame fills the canvas, so the zoom fills the output.
 4. Cursor: SVG arrow (ship our own `assets/cursors/arrow.svg`, hotspot (0,0) at the tip);
    Kite, Arcade, and Adwaita styles render Omarchy's cursor shapes in the active theme's
    cursor colors. Size = `24 * cursor.size` px at 1080p ref, scaled with output size.

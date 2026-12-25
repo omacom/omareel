@@ -17,6 +17,13 @@ Item {
     property real ref: 1
     property bool unframed: false
     property bool nativePreview: false
+    // Zoom transforms the video content inside the fixed frame; the frame,
+    // border, shadow, and background stay still.
+    property real zoomScale: 1
+    property real zoomCx: 0.5
+    property real zoomCy: 0.5
+    property real zoomOffsetX: 0
+    property real zoomOffsetY: 0
     readonly property real borderWidth: !unframed && settings.border.enabled
                                         ? settings.border.width * ref : 0
     readonly property real outerRadius: unframed ? 0 : settings.radius * ref + borderWidth
@@ -71,23 +78,32 @@ Item {
             visible: false
             layer.enabled: true
         }
-        VideoOutput {
-            id: nativeVideo
-            visible: root.nativePreview
-            x: -root.crop.x * width
-            y: -root.crop.y * height
-            width: parent.width / Math.max(.0001, root.crop.w)
-            height: parent.height / Math.max(.0001, root.crop.h)
-            fillMode: VideoOutput.Stretch
-        }
-        FrameSource {
-            id: video
-            objectName: root.frameSourceName
-            anchors.fill: parent
-            visible: !root.nativePreview
-            cropRect: Qt.rect(root.crop.x, root.crop.y, root.crop.w, root.crop.h)
-            cornerRadiusRatio: !root.softwareRendering || root.unframed ? 0
-                : root.settings.radius * root.ref / Math.max(1, Math.min(root.width, root.height))
+        Item {
+            id: zoomContent
+            width: videoClip.width
+            height: videoClip.height
+            transformOrigin: Item.TopLeft
+            scale: root.zoomScale
+            x: root.zoomCx * width * (1 - root.zoomScale) + root.zoomOffsetX * width
+            y: root.zoomCy * height * (1 - root.zoomScale) + root.zoomOffsetY * height
+            VideoOutput {
+                id: nativeVideo
+                visible: root.nativePreview
+                x: -root.crop.x * width
+                y: -root.crop.y * height
+                width: parent.width / Math.max(.0001, root.crop.w)
+                height: parent.height / Math.max(.0001, root.crop.h)
+                fillMode: VideoOutput.Stretch
+            }
+            FrameSource {
+                id: video
+                objectName: root.frameSourceName
+                anchors.fill: parent
+                visible: !root.nativePreview
+                cropRect: Qt.rect(root.crop.x, root.crop.y, root.crop.w, root.crop.h)
+                cornerRadiusRatio: !root.softwareRendering || root.unframed ? 0
+                    : root.settings.radius * root.ref / Math.max(1, Math.min(root.width, root.height))
+            }
         }
     }
     Rectangle {

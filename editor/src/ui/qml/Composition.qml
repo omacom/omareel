@@ -71,40 +71,50 @@ Item {
             blurMax: 32
             blur: Math.min(1, comp.zoom.velocity * .32) * comp.project.zoomStyle.motionBlur
         }
+        RoundedFrame {
+            id: frame
+            x: (composition.width - composition.videoWidth) / 2
+            y: (composition.height - composition.videoHeight) / 2
+            width: composition.videoWidth
+            height: composition.videoHeight
+            settings: comp.project.frame
+            crop: comp.project.crop
+            softwareRendering: comp.softwareRendering
+            ref: composition.ref
+            unframed: composition.noBackground
+            nativePreview: composition.nativePreview
+            zoomScale: comp.zoom.scale
+            zoomCx: comp.zoom.cx
+            zoomCy: comp.zoom.cy
+            zoomOffsetX: comp.zoom.rigid && comp.zoom.scale > 1.001 ? composition.rigidOffsetX : 0
+            zoomOffsetY: comp.zoom.rigid && comp.zoom.scale > 1.001 ? composition.rigidOffsetY : 0
+        }
         Item {
-            id: scaledStage
-            width: parent.width
-            height: parent.height
-            transformOrigin: Item.TopLeft
-            scale: comp.zoom.scale
-            x: (frame.x + comp.zoom.cx * frame.width) * (1 - comp.zoom.scale)
-                + (comp.zoom.rigid && comp.zoom.scale > 1.001 ? composition.rigidOffsetX * frame.width : 0)
-            y: (frame.y + comp.zoom.cy * frame.height) * (1 - comp.zoom.scale)
-                + (comp.zoom.rigid && comp.zoom.scale > 1.001 ? composition.rigidOffsetY * frame.height : 0)
-            RoundedFrame {
-                id: frame
-                x: (composition.width - composition.videoWidth) / 2
-                y: (composition.height - composition.videoHeight) / 2
-                width: composition.videoWidth
-                height: composition.videoHeight
-                settings: comp.project.frame
-                crop: comp.project.crop
-                softwareRendering: comp.softwareRendering
-                ref: composition.ref
-                unframed: composition.noBackground
-                nativePreview: composition.nativePreview
-            }
-            CursorOverlay {
-                id: cursorOverlay
-                x: frame.x
-                y: frame.y
-                width: frame.width
-                height: frame.height
-                cursor: comp.cursor
-                ripples: comp.ripples
-                settings: comp.project.cursor
-                colors: comp.project.renderTheme
-                ref: composition.cursorRef
+            id: cursorViewport
+            x: frame.x
+            y: frame.y
+            width: frame.width
+            height: frame.height
+            clip: true
+            Item {
+                id: cursorZoom
+                width: cursorViewport.width
+                height: cursorViewport.height
+                transformOrigin: Item.TopLeft
+                scale: comp.zoom.scale
+                x: comp.zoom.cx * width * (1 - comp.zoom.scale)
+                    + (comp.zoom.rigid && comp.zoom.scale > 1.001 ? composition.rigidOffsetX * width : 0)
+                y: comp.zoom.cy * height * (1 - comp.zoom.scale)
+                    + (comp.zoom.rigid && comp.zoom.scale > 1.001 ? composition.rigidOffsetY * height : 0)
+                CursorOverlay {
+                    id: cursorOverlay
+                    anchors.fill: parent
+                    cursor: comp.cursor
+                    ripples: comp.ripples
+                    settings: comp.project.cursor
+                    colors: comp.project.renderTheme
+                    ref: composition.cursorRef
+                }
             }
         }
     }
