@@ -256,6 +256,9 @@ class FakeLauncher : public QObject
     Q_PROPERTY(bool countdownBeforeRecording READ countdownBeforeRecording WRITE setCountdownBeforeRecording NOTIFY changed)
     Q_PROPERTY(bool selfViewEnabled READ selfViewEnabled WRITE setSelfViewEnabled NOTIFY changed)
     Q_PROPERTY(QString selfViewSize READ selfViewSize WRITE setSelfViewSize NOTIFY changed)
+    Q_PROPERTY(QString selfViewCorner READ selfViewCorner WRITE setSelfViewCorner NOTIFY changed)
+    Q_PROPERTY(QString selfViewShape READ selfViewShape WRITE setSelfViewShape NOTIFY changed)
+    Q_PROPERTY(int selfViewRadius READ selfViewRadius WRITE setSelfViewRadius NOTIFY changed)
 
 public:
     bool recording() const { return false; }
@@ -288,6 +291,12 @@ public:
     void setSelfViewEnabled(bool) {}
     QString selfViewSize() const { return QStringLiteral("M"); }
     void setSelfViewSize(const QString &) {}
+    QString selfViewCorner() const { return QStringLiteral("bottom-right"); }
+    void setSelfViewCorner(const QString &) {}
+    QString selfViewShape() const { return QStringLiteral("round"); }
+    void setSelfViewShape(const QString &) {}
+    int selfViewRadius() const { return 16; }
+    void setSelfViewRadius(int) {}
 
     QString openedBundle;
 

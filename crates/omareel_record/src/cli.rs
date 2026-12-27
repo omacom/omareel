@@ -170,10 +170,11 @@ pub fn self_view_ipc(arguments: &[String]) -> i32 {
     if arguments.len() == 1 && state::send_host_command(&arguments[0]) { 0 } else { 2 }
 }
 
-const RECORD_BAR_IPC_USAGE: &str = "__record-bar-ipc requires rotate|flip|selfview hide|show|move|drag-sim";
+const RECORD_BAR_IPC_USAGE: &str = "__record-bar-ipc requires rotate|flip|shape|selfview hide|show|corner|move|drag-sim";
 
-/// `omareel __record-bar-ipc rotate|flip|selfview hide|show|selfview move X Y|selfview drag-sim
-/// X0 Y0 X1 Y1`: tells the recording bar what to do through the recording's state file.
+/// `omareel __record-bar-ipc rotate|flip|shape|selfview hide|show|selfview corner [corner]|selfview
+/// move X Y|selfview drag-sim X0 Y0 X1 Y1`: tells the recording bar what to do through the
+/// recording's state file.
 pub fn record_bar_ipc(arguments: &[String], err: &mut dyn Write) -> i32 {
     if arguments.is_empty() {
         return usage(err, RECORD_BAR_IPC_USAGE);
@@ -184,11 +185,23 @@ pub fn record_bar_ipc(arguments: &[String], err: &mut dyn Write) -> i32 {
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let mut values = Object::new();
     match words.as_slice() {
-        [command @ ("rotate" | "flip")] => {
+        [command @ ("rotate" | "flip" | "shape")] => {
             values.insert("recording_bar_command", *command);
             values.insert("recording_bar_command_sequence", next_sequence());
         }
         ["selfview", visibility @ ("hide" | "show")] => values.insert("selfview", *visibility == "show"),
+        ["selfview", "corner"] => {
+            values.insert("recording_bar_command", "corner");
+            values.insert("recording_bar_command_sequence", next_sequence());
+        }
+        ["selfview", "corner", corner] => {
+            let Some(normalized) = omareel_core::recording_preferences::normalize_camera_corner(corner) else {
+                return usage(err, "__record-bar-ipc selfview corner requires top-left|top-right|bottom-left|bottom-right");
+            };
+            let command = format!("corner:{normalized}");
+            values.insert("recording_bar_command", command.as_str());
+            values.insert("recording_bar_command_sequence", next_sequence());
+        }
         ["selfview", "move", x, y] => {
             let (Some(x), Some(y)) = (qnumber::to_int(x), qnumber::to_int(y)) else {
                 return usage(err, "__record-bar-ipc selfview move requires integer x y");
@@ -215,4 +228,53 @@ pub fn record_bar_ipc(arguments: &[String], err: &mut dyn Write) -> i32 {
         return 2;
     }
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    static RUNTIME_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn record_bar_ipc_dispatches_corner_and_shape_commands() {
+        let _guard = RUNTIME_LOCK.lock().unwrap();
+        let dir = std::env::temp_dir().join(format!("omareel-cli-ipc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let previous = std::env::var_os("XDG_RUNTIME_DIR");
+        // SAFETY: guarded by RUNTIME_LOCK within this module's tests.
+        unsafe { std::env::set_var("XDG_RUNTIME_DIR", &dir) };
+
+        let args = |items: &[&str]| -> Vec<String> { items.iter().map(|s| (*s).to_owned()).collect() };
+        let mut err = Vec::new();
+        assert_eq!(record_bar_ipc(&args(&["selfview", "corner"]), &mut err), 0);
+        let state = state::recording_state();
+        assert_eq!(state.value("recording_bar_command").to_string_or(""), "corner");
+        assert_eq!(state.value("recording_bar_command_sequence").to_variant_long_long(), 1);
+
+        assert_eq!(record_bar_ipc(&args(&["selfview", "corner", "top-left"]), &mut err), 0);
+        let state = state::recording_state();
+        assert_eq!(state.value("recording_bar_command").to_string_or(""), "corner:top-left");
+        assert_eq!(state.value("recording_bar_command_sequence").to_variant_long_long(), 2);
+
+        assert_eq!(record_bar_ipc(&args(&["shape"]), &mut err), 0);
+        let state = state::recording_state();
+        assert_eq!(state.value("recording_bar_command").to_string_or(""), "shape");
+        assert_eq!(state.value("recording_bar_command_sequence").to_variant_long_long(), 3);
+
+        err.clear();
+        assert_eq!(record_bar_ipc(&args(&["selfview", "corner", "center"]), &mut err), 2);
+        assert!(String::from_utf8_lossy(&err).contains("top-left|top-right|bottom-left|bottom-right"));
+
+        // SAFETY: restore environment under RUNTIME_LOCK.
+        unsafe {
+            match previous {
+                Some(value) => std::env::set_var("XDG_RUNTIME_DIR", value),
+                None => std::env::remove_var("XDG_RUNTIME_DIR"),
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

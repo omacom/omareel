@@ -95,3 +95,68 @@ fn migrates_legacy_recording_preferences_by_copy() {
     assert!(legacy.exists());
     assert!(config.path.join("omareel/settings.json").exists());
 }
+
+#[test]
+fn self_view_corner_shape_and_radius_round_trip() {
+    let _config = Config::new("self-view-corner-shape");
+    let mut preferences = RecordingPreferences::load();
+    // Round in the bottom-right corner with 16 px radius is the default.
+    assert_eq!(preferences.self_view_corner(), "bottom-right");
+    assert_eq!(preferences.self_view_shape(), "round");
+    assert_eq!(preferences.camera_shape(), "round");
+    assert_eq!(preferences.camera_radius(), 16);
+
+    assert!(preferences.set_self_view_corner("top-left"));
+    assert_eq!((preferences.self_view_x, preferences.self_view_y), (0.0, 0.0));
+    assert!(!preferences.set_self_view_corner("center"));
+    assert!(preferences.set_self_view_shape("rounded", 24));
+    preferences.set_camera_radius(32);
+    preferences.save().unwrap();
+
+    let mut loaded = RecordingPreferences::load();
+    assert_eq!(loaded.self_view_corner(), "top-left");
+    assert_eq!((loaded.self_view_x, loaded.self_view_y), (0.0, 0.0));
+    assert_eq!(loaded.self_view_shape(), "rounded");
+    assert_eq!(loaded.camera_shape(), "square");
+    assert_eq!(loaded.camera_radius(), 32);
+
+    // Sharp square stores shape=square with radius=0; switching back to rounded restores the remembered radius.
+    assert!(loaded.set_self_view_corner("top-right"));
+    assert_eq!((loaded.self_view_x, loaded.self_view_y), (1.0, 0.0));
+    assert!(loaded.set_self_view_shape("square", 32));
+    loaded.save().unwrap();
+
+    let mut reloaded = RecordingPreferences::load();
+    assert_eq!(reloaded.self_view_corner(), "top-right");
+    assert_eq!(reloaded.self_view_shape(), "square");
+    assert_eq!(reloaded.camera_shape(), "square");
+    assert_eq!(reloaded.camera_radius(), 0);
+
+    assert!(reloaded.set_self_view_shape("rounded", 32));
+    assert_eq!(reloaded.self_view_shape(), "rounded");
+    assert_eq!(reloaded.camera_radius(), 32);
+    reloaded.set_camera_radius(120);
+    assert_eq!(reloaded.camera_radius(), 80);
+    reloaded.set_camera_radius(-5);
+    assert_eq!(reloaded.camera_radius(), 0);
+    assert_eq!(reloaded.self_view_shape(), "square");
+
+    assert!(reloaded.set_self_view_shape("round", 24));
+    assert_eq!(reloaded.self_view_shape(), "round");
+    assert_eq!(reloaded.camera_shape(), "round");
+    assert_eq!(reloaded.camera_radius(), 24);
+    assert!(!reloaded.set_self_view_shape("triangle", 16));
+}
+
+#[test]
+fn self_view_corner_falls_back_to_saved_position() {
+    let config = Config::new("self-view-corner-fallback");
+    let settings = config.path.join("omareel/settings.json");
+    std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    std::fs::write(&settings, r#"{"selfViewPosition":{"x":0.1,"y":0.9},"webcam":{"enabled":true}}"#).unwrap();
+
+    let loaded = RecordingPreferences::load();
+    assert_eq!(loaded.self_view_corner(), "bottom-left");
+    assert_eq!(loaded.self_view_shape(), "round");
+    assert_eq!(loaded.camera_radius(), 16);
+}

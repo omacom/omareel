@@ -9,7 +9,77 @@ use omareel_core::compat::geometry::PointF;
 use omareel_core::compat::qjson::{self, Object, Value};
 use omareel_core::compat::qprocess::Process;
 use omareel_core::compat::qround::{q_bound, q_max, q_round};
-use omareel_core::recording_preferences::RecordingPreferences;
+use omareel_core::recording_preferences::{
+    RecordingPreferences, corner_from_fractions, normalize_camera_corner,
+};
+
+/// The margin in logical pixels that corner snapping keeps from the screen edges.
+pub const SELF_VIEW_CORNER_MARGIN: i32 = 24;
+
+/// The corner index (`0..=3`) for a corner name (`top-left`, `top-right`, `bottom-left`,
+/// `bottom-right`).
+pub fn corner_index(corner: &str) -> Option<i32> {
+    match corner {
+        "top-left" => Some(0),
+        "top-right" => Some(1),
+        "bottom-left" => Some(2),
+        "bottom-right" => Some(3),
+        _ => None,
+    }
+}
+
+/// The corner name for an index (`0..=3`, wrapped modulo 4).
+pub fn corner_name(index: i32) -> &'static str {
+    match index.rem_euclid(4) {
+        0 => "top-left",
+        1 => "top-right",
+        2 => "bottom-left",
+        _ => "bottom-right",
+    }
+}
+
+/// Commands delivered to the recording bar or standby self-view host through its state file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BarCommand<'a> {
+    Quit,
+    Configure,
+    Rotate,
+    Flip,
+    CycleShape,
+    ApplyStyle,
+    NextCorner,
+    SnapCorner(&'static str),
+    SetVisible(bool),
+    SetSize(&'a str),
+    DragSim,
+    Unknown,
+}
+
+/// Parses a recording-bar or standby-host command string.
+pub fn parse_bar_command(command: &str) -> BarCommand<'_> {
+    match command {
+        "quit" => BarCommand::Quit,
+        "configure" => BarCommand::Configure,
+        "rotate" => BarCommand::Rotate,
+        "flip" => BarCommand::Flip,
+        "shape" => BarCommand::CycleShape,
+        "style" => BarCommand::ApplyStyle,
+        "corner" => BarCommand::NextCorner,
+        "show" => BarCommand::SetVisible(true),
+        "hide" => BarCommand::SetVisible(false),
+        "S" | "M" | "L" => BarCommand::SetSize(command),
+        "drag-sim" => BarCommand::DragSim,
+        other => {
+            if let Some(corner) = other.strip_prefix("corner:").and_then(normalize_camera_corner) {
+                BarCommand::SnapCorner(corner)
+            } else if let Some(corner) = normalize_camera_corner(other) {
+                BarCommand::SnapCorner(corner)
+            } else {
+                BarCommand::Unknown
+            }
+        }
+    }
+}
 
 /// `QPoint`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -110,8 +180,18 @@ impl CameraShape {
     /// The shape the bar starts with (the constructor): the preferences' `webcam.shape` when it
     /// is `square`, else round, and `webcam.radius` (16 when it is not an int) kept in `[0, 80]`.
     pub fn from_preferences(preferences: &RecordingPreferences) -> CameraShape {
-        let shape = if preferences.webcam.value("shape").to_string_or("") == "square" { "square" } else { "round" };
-        CameraShape { shape: shape.into(), radius: q_bound(0, preferences.webcam.value("radius").to_int(16), 80) }
+        CameraShape { shape: preferences.camera_shape().into(), radius: preferences.camera_radius() }
+    }
+
+    /// The launcher UI's 3-way shape label (`"round"`, `"rounded"`, or `"square"`).
+    pub fn ui_shape(&self) -> &'static str {
+        if self.shape != "square" {
+            "round"
+        } else if self.radius > 0 {
+            "rounded"
+        } else {
+            "square"
+        }
     }
 
     /// The start of `cycleCameraShape`: round, then square with rounded corners, then square
@@ -194,6 +274,21 @@ impl SelfViewGeometry {
         Point::new(requested_x.clamp(0, self.max_x()), requested_y.clamp(0, self.max_y()))
     }
 
+    /// The bubble's top-left coordinates for `corner` (`0..=3`), `SELF_VIEW_CORNER_MARGIN`
+    /// pixels in from the screen edges; `None` before the screen's size is known.
+    pub fn corner_position(&self, corner: i32) -> Option<Point> {
+        if self.screen_size.is_empty() {
+            return None;
+        }
+        let corner = corner.rem_euclid(4);
+        let margin = SELF_VIEW_CORNER_MARGIN;
+        let max_x = margin.max(self.screen_size.width - self.pixels - margin);
+        let max_y = margin.max(self.screen_size.height - self.pixels - margin);
+        let x = if corner == 0 || corner == 2 { margin } else { max_x };
+        let y = if corner == 0 || corner == 1 { margin } else { max_y };
+        Some(Point::new(x, y))
+    }
+
     /// `snapSelfViewToNextCorner`: the next corner clockwise from the top left, 24 pixels in; the
     /// result of [`set_position`](Self::set_position). Nothing happens before the screen's size
     /// is known.
@@ -202,12 +297,35 @@ impl SelfViewGeometry {
             return false;
         }
         self.corner = (self.corner + 1) % 4;
-        let margin = 24;
-        let max_x = margin.max(self.screen_size.width - self.pixels - margin);
-        let max_y = margin.max(self.screen_size.height - self.pixels - margin);
-        let x = if self.corner == 0 || self.corner == 2 { margin } else { max_x };
-        let y = if self.corner == 0 || self.corner == 1 { margin } else { max_y };
-        self.set_position(x, y)
+        let Some(pos) = self.corner_position(self.corner) else { return false };
+        self.set_position(pos.x, pos.y)
+    }
+
+    /// Moves the bubble directly to the named corner (`top-left`, `top-right`, `bottom-left`,
+    /// `bottom-right`), keeping the same 24-pixel margin as [`snap_to_next_corner`].
+    pub fn snap_to_corner(&mut self, corner: &str) -> bool {
+        let Some(index) = corner_index(corner) else { return false };
+        self.corner = index;
+        let Some(pos) = self.corner_position(index) else { return false };
+        self.set_position(pos.x, pos.y)
+    }
+
+    /// Updates `self.corner` to the quadrant matching the current position (once the screen size
+    /// is known) and returns that corner's name.
+    pub fn sync_corner_from_position(&mut self) -> &'static str {
+        if let Some((x, y)) = self.saved_position() {
+            let name = corner_from_fractions(x, y);
+            if let Some(index) = corner_index(name) {
+                self.corner = index;
+            }
+            return name;
+        }
+        corner_name(self.corner)
+    }
+
+    /// The name of `self.corner`.
+    pub fn current_corner(&self) -> &'static str {
+        corner_name(self.corner)
     }
 
     /// What `saveSelfViewPosition` stores as `selfViewX` and `selfViewY`: the position as a
@@ -328,5 +446,53 @@ mod tests {
             clamped_self_view_drag_position(press, Point::new(20, 20), PointF::new(-100.0, -100.0), screen, 160),
             Point::new(0, 0)
         );
+    }
+
+    #[test]
+    fn snaps_directly_to_corners_and_syncs_after_drag() {
+        let mut geometry = SelfViewGeometry { screen_size: Size::new(1920, 1080), pixels: 160, ..SelfViewGeometry::default() };
+        assert!(geometry.snap_to_corner("top-left"));
+        assert_eq!((geometry.current_corner(), geometry.x, geometry.y), ("top-left", 24, 24));
+        assert!(geometry.snap_to_corner("top-right"));
+        assert_eq!((geometry.current_corner(), geometry.x, geometry.y), ("top-right", 1736, 24));
+        assert!(geometry.snap_to_corner("bottom-left"));
+        assert_eq!((geometry.current_corner(), geometry.x, geometry.y), ("bottom-left", 24, 896));
+        assert!(geometry.snap_to_corner("bottom-right"));
+        assert_eq!((geometry.current_corner(), geometry.x, geometry.y), ("bottom-right", 1736, 896));
+        assert!(!geometry.snap_to_corner("middle"));
+        assert_eq!(geometry.current_corner(), "bottom-right");
+
+        // Snapping to top-left then cycling advances to top-right.
+        assert!(geometry.snap_to_corner("top-left"));
+        assert!(geometry.snap_to_next_corner());
+        assert_eq!((geometry.current_corner(), geometry.x, geometry.y), ("top-right", 1736, 24));
+
+        // Dragging overrides the corner coordinates and updates the nearest corner quadrant.
+        assert!(geometry.set_position(200, 750));
+        assert_eq!(geometry.sync_corner_from_position(), "bottom-left");
+        assert_eq!((geometry.current_corner(), geometry.x, geometry.y), ("bottom-left", 200, 750));
+        // Clicking the same corner afterwards snaps cleanly back into the 24 px margin.
+        assert!(geometry.snap_to_corner("bottom-left"));
+        assert_eq!((geometry.x, geometry.y), (24, 896));
+    }
+
+    #[test]
+    fn camera_shape_ui_labels_and_bar_commands() {
+        let mut shape = CameraShape::default();
+        assert_eq!(shape.ui_shape(), "round");
+        shape.cycle();
+        assert_eq!((shape.ui_shape(), shape.shape.as_str(), shape.radius), ("rounded", "square", 16));
+        shape.cycle();
+        assert_eq!((shape.ui_shape(), shape.shape.as_str(), shape.radius), ("square", "square", 0));
+        shape.cycle();
+        assert_eq!((shape.ui_shape(), shape.shape.as_str(), shape.radius), ("round", "round", 16));
+
+        assert_eq!(parse_bar_command("corner"), BarCommand::NextCorner);
+        assert_eq!(parse_bar_command("corner:top-left"), BarCommand::SnapCorner("top-left"));
+        assert_eq!(parse_bar_command("corner:bottom-right"), BarCommand::SnapCorner("bottom-right"));
+        assert_eq!(parse_bar_command("top-right"), BarCommand::SnapCorner("top-right"));
+        assert_eq!(parse_bar_command("corner:center"), BarCommand::Unknown);
+        assert_eq!(parse_bar_command("style"), BarCommand::ApplyStyle);
+        assert_eq!(parse_bar_command("shape"), BarCommand::CycleShape);
     }
 }

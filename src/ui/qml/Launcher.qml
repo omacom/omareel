@@ -567,12 +567,12 @@ ApplicationWindow {
         parent: window.contentItem
         x: window.width - width - 16
         y: 52
-        width: 300
+        width: 320
         padding: 16
         focus: true
         transformOrigin: Popup.TopRight
         contentItem: ColumnLayout {
-            spacing: 10
+            spacing: 8
             ColumnLayout {
                 spacing: 2
                 Label { text: "Capture settings"; color: theme.textStrong; font.pixelSize: theme.type.title; font.weight: Font.DemiBold }
@@ -590,6 +590,113 @@ ApplicationWindow {
                     options: ["S", "M", "L"]
                     value: launcher.selfViewSize
                     onChanged: value => launcher.selfViewSize = value
+                }
+            }
+            OmSettingRow {
+                label: "Corner"
+                enabled: launcher.selfViewEnabled
+                opacity: enabled ? 1 : .5
+                Rectangle {
+                    id: cornerPad
+                    objectName: "selfViewCornerPad"
+                    Layout.preferredWidth: 120
+                    Layout.preferredHeight: 64
+                    radius: theme.controlRadius
+                    color: theme.fill
+                    border.width: 1
+                    border.color: theme.stroke
+                    readonly property real inset: 8
+                    readonly property real bubbleSize: 16
+                    Repeater {
+                        model: ["top-left", "top-right", "bottom-left", "bottom-right"]
+                        delegate: Rectangle {
+                            required property string modelData
+                            readonly property bool atRight: modelData.endsWith("right")
+                            readonly property bool atBottom: modelData.startsWith("bottom")
+                            x: atRight ? cornerPad.width / 2 : 0
+                            y: atBottom ? cornerPad.height / 2 : 0
+                            width: cornerPad.width / 2
+                            height: cornerPad.height / 2
+                            color: quadrantMouse.containsMouse && launcher.selfViewCorner !== modelData ? theme.fillHover : "transparent"
+                            radius: theme.controlRadius
+                            Behavior on color { ColorAnimation { duration: 120 } }
+                            Rectangle {
+                                width: 5; height: 5; radius: 2.5
+                                x: parent.atRight ? parent.width - width - cornerPad.inset - 4 : cornerPad.inset + 4
+                                y: parent.atBottom ? parent.height - height - cornerPad.inset - 4 : cornerPad.inset + 4
+                                color: theme.textFaint
+                                opacity: launcher.selfViewCorner === parent.modelData ? 0 : 1
+                            }
+                            MouseArea {
+                                id: quadrantMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: launcher.selfViewCorner = parent.modelData
+                            }
+                        }
+                    }
+                    Rectangle {
+                        readonly property bool atRight: launcher.selfViewCorner.endsWith("right")
+                        readonly property bool atBottom: launcher.selfViewCorner.startsWith("bottom")
+                        width: cornerPad.bubbleSize
+                        height: cornerPad.bubbleSize
+                        x: atRight ? cornerPad.width - width - cornerPad.inset : cornerPad.inset
+                        y: atBottom ? cornerPad.height - height - cornerPad.inset : cornerPad.inset
+                        radius: launcher.selfViewShape === "round" ? width / 2
+                            : launcher.selfViewShape === "square" ? 0
+                            : Math.min(width / 2, Math.max(2, launcher.selfViewRadius / 5))
+                        color: Qt.alpha(theme.accent, .85)
+                        Behavior on x { NumberAnimation { duration: 240; easing.type: Easing.OutBack; easing.overshoot: 1.1 } }
+                        Behavior on y { NumberAnimation { duration: 240; easing.type: Easing.OutBack; easing.overshoot: 1.1 } }
+                        Behavior on radius { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                    }
+                }
+            }
+            OmSettingRow {
+                label: "Shape"
+                enabled: launcher.selfViewEnabled
+                opacity: enabled ? 1 : .5
+                OmButtonGroup {
+                    objectName: "selfViewShapeGroup"
+                    Layout.preferredWidth: 204
+                    options: [{value: "round", label: "Round"}, {value: "rounded", label: "Rounded"}, {value: "square", label: "Square"}]
+                    value: launcher.selfViewShape
+                    onChanged: value => launcher.selfViewShape = value
+                }
+            }
+            ColumnLayout {
+                visible: launcher.selfViewShape === "rounded"
+                Layout.fillWidth: true
+                enabled: launcher.selfViewEnabled
+                opacity: enabled ? 1 : .5
+                spacing: 4
+                RowLayout {
+                    Layout.fillWidth: true
+                    Label {
+                        Layout.fillWidth: true
+                        text: "Corner radius"
+                        color: enabled ? theme.foreground : theme.textFaint
+                        font.pixelSize: theme.type.body
+                    }
+                    Label {
+                        text: launcher.selfViewRadius + " px"
+                        color: radiusSlider.pressed ? theme.accent : theme.textMuted
+                        font.family: theme.monoFamily
+                        font.pixelSize: theme.type.small
+                    }
+                }
+                OmSlider {
+                    id: radiusSlider
+                    objectName: "selfViewRadiusSlider"
+                    Layout.fillWidth: true
+                    Layout.leftMargin: -7
+                    Layout.rightMargin: -7
+                    from: 1
+                    to: 80
+                    stepSize: 1
+                    value: launcher.selfViewRadius
+                    onMoved: launcher.selfViewRadius = Math.round(value)
                 }
             }
             OmSeparator { Layout.fillWidth: true }

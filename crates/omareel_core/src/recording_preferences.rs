@@ -14,6 +14,52 @@ use crate::compat::qsavefile::SaveFile;
 use crate::compat::qstandardpaths::{self, Location};
 use crate::compat::{qfile, qstring};
 
+/// The four corners the camera bubble and self-view can sit in.
+pub const CAMERA_CORNERS: [&str; 4] = ["top-left", "top-right", "bottom-left", "bottom-right"];
+/// The default corner for the camera bubble and self-view.
+pub const DEFAULT_CAMERA_CORNER: &str = "bottom-right";
+/// The default corner radius for a rounded square camera bubble, in pixels at 1080p.
+pub const DEFAULT_CAMERA_RADIUS: i32 = 16;
+/// The maximum corner radius for a square camera bubble, in pixels at 1080p.
+pub const MAX_CAMERA_RADIUS: i32 = 80;
+
+/// Validates a corner name (`top-left`, `top-right`, `bottom-left`, `bottom-right`).
+pub fn normalize_camera_corner(value: &str) -> Option<&'static str> {
+    match value {
+        "top-left" => Some("top-left"),
+        "top-right" => Some("top-right"),
+        "bottom-left" => Some("bottom-left"),
+        "bottom-right" => Some("bottom-right"),
+        _ => None,
+    }
+}
+
+/// The normalized `(x, y)` fractions in `[0, 1]` for a corner name.
+pub fn corner_fractions(corner: &str) -> Option<(f64, f64)> {
+    match corner {
+        "top-left" => Some((0.0, 0.0)),
+        "top-right" => Some((1.0, 0.0)),
+        "bottom-left" => Some((0.0, 1.0)),
+        "bottom-right" => Some((1.0, 1.0)),
+        _ => None,
+    }
+}
+
+/// The corner closest to normalized `(x, y)` fractions in `[0, 1]`.
+pub fn corner_from_fractions(x: f64, y: f64) -> &'static str {
+    match (x < 0.5, y < 0.5) {
+        (true, true) => "top-left",
+        (false, true) => "top-right",
+        (true, false) => "bottom-left",
+        (false, false) => "bottom-right",
+    }
+}
+
+/// Clamps a camera corner radius to `[0, 80]`.
+pub fn clamp_camera_radius(radius: i32) -> i32 {
+    q_bound(0, radius, MAX_CAMERA_RADIUS)
+}
+
 /// `RecordingPreferences`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RecordingPreferences {
@@ -220,5 +266,83 @@ impl RecordingPreferences {
             return Err(file.error_string());
         }
         Ok(())
+    }
+
+    /// The saved camera corner (`webcam.position`), falling back to the corner closest to
+    /// `(self_view_x, self_view_y)` when `webcam.position` is missing or unknown.
+    pub fn self_view_corner(&self) -> &'static str {
+        let raw = self.webcam.value("position").to_string_or("");
+        normalize_camera_corner(&raw).unwrap_or_else(|| corner_from_fractions(self.self_view_x, self.self_view_y))
+    }
+
+    /// Sets the saved corner (`webcam.position`) and snaps `(self_view_x, self_view_y)` to that
+    /// corner's fractions. Returns `false` for unknown corner names.
+    pub fn set_self_view_corner(&mut self, corner: &str) -> bool {
+        let Some(normalized) = normalize_camera_corner(corner) else { return false };
+        let Some((x, y)) = corner_fractions(normalized) else { return false };
+        self.webcam.insert("position", normalized);
+        self.self_view_x = x;
+        self.self_view_y = y;
+        true
+    }
+
+    /// The saved camera shape in the project vocabulary (`round` or `square`).
+    pub fn camera_shape(&self) -> &'static str {
+        if self.webcam.value("shape").to_string_or("") == "square" { "square" } else { "round" }
+    }
+
+    /// The saved camera corner radius, clamped to `[0, 80]` (16 when unset or non-integer).
+    pub fn camera_radius(&self) -> i32 {
+        clamp_camera_radius(self.webcam.value("radius").to_int(DEFAULT_CAMERA_RADIUS))
+    }
+
+    /// The launcher self-view shape option: `"round"` (default), `"rounded"` (square with
+    /// positive corner radius), or `"square"` (sharp square, radius 0).
+    pub fn self_view_shape(&self) -> &'static str {
+        if self.camera_shape() != "square" {
+            "round"
+        } else if self.camera_radius() > 0 {
+            "rounded"
+        } else {
+            "square"
+        }
+    }
+
+    /// Applies a launcher self-view shape (`"round"`, `"rounded"`, or `"square"`).
+    /// For `"rounded"`, a radius of 0 is restored to `rounded_radius` (clamped to `1..=80`,
+    /// defaulting to 16 if `<= 0`). For `"square"`, `webcam.radius` is set to 0.
+    /// For `"round"`, `webcam.shape` is `"round"` and any positive radius is preserved.
+    pub fn set_self_view_shape(&mut self, shape: &str, rounded_radius: i32) -> bool {
+        let fallback_rounded = if rounded_radius > 0 {
+            clamp_camera_radius(rounded_radius)
+        } else {
+            DEFAULT_CAMERA_RADIUS
+        };
+        match shape {
+            "round" => {
+                self.webcam.insert("shape", "round");
+                if self.camera_radius() == 0 {
+                    self.webcam.insert("radius", fallback_rounded);
+                }
+                true
+            }
+            "rounded" => {
+                self.webcam.insert("shape", "square");
+                let radius = self.camera_radius();
+                self.webcam.insert("radius", if radius > 0 { radius } else { fallback_rounded });
+                true
+            }
+            "square" => {
+                self.webcam.insert("shape", "square");
+                self.webcam.insert("radius", 0);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Sets `webcam.radius` clamped to `[0, 80]`.
+    pub fn set_camera_radius(&mut self, radius: i32) {
+        self.webcam.insert("radius", clamp_camera_radius(radius));
     }
 }

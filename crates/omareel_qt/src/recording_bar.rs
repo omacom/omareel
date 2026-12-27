@@ -19,12 +19,12 @@ use omareel_core::compat::geometry::PointF;
 use omareel_core::compat::qdir::{self, FileInfo};
 use omareel_core::compat::qfile;
 use omareel_core::compat::qjson::Object;
-use omareel_core::recording_preferences::RecordingPreferences;
+use omareel_core::recording_preferences::{RecordingPreferences, normalize_camera_corner};
 use omareel_record::cursor_sampler;
 use omareel_record::recorder::{self, state};
 use omareel_record::recording_bar::{
-    self, CameraShape, Point, SelfViewGeometry, Size, clamped_self_view_drag_position, self_view_host_should_exit,
-    self_view_pixels,
+    self, BarCommand, CameraShape, Point, SelfViewGeometry, Size, clamped_self_view_drag_position, corner_index,
+    self_view_host_should_exit, self_view_pixels,
 };
 use omareel_record::screen_capture::probe;
 
@@ -85,6 +85,7 @@ pub mod qobject {
         #[qproperty(bool, camera_flip_horizontal, READ = camera_flip_horizontal, NOTIFY = camera_settings_changed)]
         #[qproperty(QString, camera_shape, READ = camera_shape, NOTIFY = camera_settings_changed)]
         #[qproperty(i32, camera_radius, READ = camera_radius, NOTIFY = camera_settings_changed)]
+        #[qproperty(QString, camera_position, READ = camera_position, NOTIFY = self_view_placement_changed)]
         #[qproperty(QString, camera_error, READ = camera_error, NOTIFY = camera_error_changed)]
         #[qproperty(bool, camera_ready, READ = camera_ready, NOTIFY = camera_ready_changed)]
         #[qproperty(bool, self_view_visible, READ = self_view_visible, NOTIFY = self_view_visibility_changed)]
@@ -129,6 +130,7 @@ pub mod qobject {
         fn camera_flip_horizontal(self: &RecordingBar) -> bool;
         fn camera_shape(self: &RecordingBar) -> QString;
         fn camera_radius(self: &RecordingBar) -> i32;
+        fn camera_position(self: &RecordingBar) -> QString;
         fn camera_error(self: &RecordingBar) -> QString;
         fn camera_ready(self: &RecordingBar) -> bool;
         fn self_view_visible(self: &RecordingBar) -> bool;
@@ -146,6 +148,8 @@ pub mod qobject {
         fn cycle_camera_shape(self: Pin<&mut RecordingBar>);
         #[qinvokable]
         fn snap_self_view_to_next_corner(self: Pin<&mut RecordingBar>);
+        #[qinvokable]
+        fn snap_self_view_to_corner(self: Pin<&mut RecordingBar>, corner: &QString);
         #[qinvokable]
         fn global_cursor_pos(self: &RecordingBar) -> QPointF;
         #[qinvokable]
@@ -425,6 +429,8 @@ impl qobject::RecordingBar {
             rust.camera_flip_horizontal = state.value("camera_flip_horizontal").to_bool(false);
             // The project's vocabulary: round, or square with a corner radius (0 for sharp corners).
             rust.shape = CameraShape::from_preferences(&preferences);
+            let corner = state.value("camera_position").to_string_or(preferences.self_view_corner());
+            rust.geometry.corner = corner_index(&corner).unwrap_or(3);
             rust.self_view_visible = state.value("selfview").to_bool(false);
             rust.self_view_safe = state.value("selfview_safe").to_bool(false);
             rust.self_view_monitor = state.value("selfview_monitor").to_string_or(&rust.recorded_monitor);
@@ -501,6 +507,10 @@ impl qobject::RecordingBar {
 
     fn camera_radius(&self) -> i32 {
         self.shape.radius
+    }
+
+    fn camera_position(&self) -> QString {
+        qstring(self.geometry.current_corner())
     }
 
     fn camera_error(&self) -> QString {
@@ -620,6 +630,7 @@ impl qobject::RecordingBar {
                     ("camera_flip_horizontal", self.camera_flip_horizontal.into()),
                     ("camera_shape", self.shape.shape.as_str().into()),
                     ("camera_radius", self.shape.radius.into()),
+                    ("camera_position", self.geometry.current_corner().into()),
                     ("camera_status", self.camera_status().into()),
                     ("camera_width", self.camera_capture_width().into()),
                     ("camera_height_actual", self.camera_capture_height().into()),
@@ -732,16 +743,21 @@ impl qobject::RecordingBar {
                 let mut rust = self.as_mut().rust_mut();
                 rust.geometry.x = next.x;
                 rust.geometry.y = next.y;
+                rust.geometry.sync_corner_from_position();
             }
             self.as_mut().self_view_placement_changed();
         }
         let command_sequence = state.value("recording_bar_command_sequence").to_variant_long_long();
         if command_sequence != self.command_sequence {
             self.as_mut().rust_mut().command_sequence = command_sequence;
-            match state.value("recording_bar_command").to_string_or("").as_str() {
-                "rotate" => self.as_mut().rotate_camera(),
-                "flip" => self.as_mut().flip_camera(),
-                "drag-sim" => {
+            match recording_bar::parse_bar_command(&state.value("recording_bar_command").to_string_or("")) {
+                BarCommand::Rotate => self.as_mut().rotate_camera(),
+                BarCommand::Flip => self.as_mut().flip_camera(),
+                BarCommand::CycleShape => self.as_mut().cycle_camera_shape(),
+                BarCommand::ApplyStyle => self.as_mut().apply_camera_style(),
+                BarCommand::NextCorner => self.as_mut().snap_self_view_to_next_corner(),
+                BarCommand::SnapCorner(corner) => self.as_mut().snap_self_view_to_corner(&qstring(corner)),
+                BarCommand::DragSim => {
                     let point = |x: &str, y: &str| {
                         QPointF::new(state.value(x).to_double(0.0), state.value(y).to_double(0.0))
                     };
@@ -781,6 +797,23 @@ impl qobject::RecordingBar {
         preferences.webcam.insert("shape", self.shape.shape.as_str());
         preferences.webcam.insert("radius", self.shape.radius);
         let _ = preferences.save();
+        if self.writes_recording_state() {
+            update_recording_state(&object([
+                ("camera_shape", self.shape.shape.as_str().into()),
+                ("camera_radius", self.shape.radius.into()),
+            ]));
+        }
+        self.as_mut().publish_host();
+        self.camera_settings_changed();
+    }
+
+    fn apply_camera_style(mut self: Pin<&mut Self>) {
+        let next = CameraShape::from_preferences(&RecordingPreferences::load());
+        if self.shape == next {
+            self.publish_host();
+            return;
+        }
+        self.as_mut().rust_mut().shape = next;
         if self.writes_recording_state() {
             update_recording_state(&object([
                 ("camera_shape", self.shape.shape.as_str().into()),
@@ -846,6 +879,22 @@ impl qobject::RecordingBar {
     fn snap_self_view_to_next_corner(mut self: Pin<&mut Self>) {
         if self.as_mut().rust_mut().geometry.snap_to_next_corner() {
             self.self_view_moved();
+        } else if !self.geometry.screen_size.is_empty() {
+            self.as_mut().publish_geometry();
+            self.as_mut().save_self_view_position();
+            self.self_view_placement_changed();
+        }
+    }
+
+    fn snap_self_view_to_corner(mut self: Pin<&mut Self>, corner: &QString) {
+        let raw = corner.to_string();
+        let Some(normalized) = normalize_camera_corner(&raw) else { return };
+        if self.as_mut().rust_mut().geometry.snap_to_corner(normalized) {
+            self.self_view_moved();
+        } else {
+            self.as_mut().publish_geometry();
+            self.as_mut().save_self_view_position();
+            self.self_view_placement_changed();
         }
     }
 
@@ -908,7 +957,15 @@ impl qobject::RecordingBar {
     }
 
     fn set_self_view_position(mut self: Pin<&mut Self>, x: i32, y: i32) {
-        if self.as_mut().rust_mut().geometry.set_position(x, y) {
+        let moved = {
+            let mut rust = self.as_mut().rust_mut();
+            let moved = rust.geometry.set_position(x, y);
+            if moved {
+                rust.geometry.sync_corner_from_position();
+            }
+            moved
+        };
+        if moved {
             self.self_view_moved();
         }
     }
@@ -946,6 +1003,7 @@ impl qobject::RecordingBar {
                 ("selfview_y", self.geometry.y.into()),
                 ("selfview_pixels", self.geometry.pixels.into()),
                 ("selfview", self.self_view_visible.into()),
+                ("camera_position", self.geometry.current_corner().into()),
             ]));
         }
         self.publish_host();
@@ -968,6 +1026,10 @@ impl qobject::RecordingBar {
                 ("visible", self.self_view_visible.into()),
                 ("rotation", self.camera_rotation.into()),
                 ("flip_horizontal", self.camera_flip_horizontal.into()),
+                ("corner", self.geometry.current_corner().into()),
+                ("shape", self.shape.ui_shape().into()),
+                ("radius", self.shape.radius.into()),
+                ("handled_sequence", self.host_sequence.into()),
                 ("camera_status", self.camera_status().into()),
                 ("camera_error", self.camera_error.as_str().into()),
             ]),
@@ -984,9 +1046,9 @@ impl qobject::RecordingBar {
 
     /// `hostCommand`: what the launcher asked the standby host through its file.
     fn host_command(mut self: Pin<&mut Self>, command: &str) {
-        match command {
-            "quit" => self.as_mut().rust_mut().quit = true,
-            "configure" if !self.adopted => {
+        match recording_bar::parse_bar_command(command) {
+            BarCommand::Quit => self.as_mut().rust_mut().quit = true,
+            BarCommand::Configure if !self.adopted => {
                 let preferences = RecordingPreferences::load();
                 self.as_mut().destroy_camera();
                 {
@@ -1002,15 +1064,17 @@ impl qobject::RecordingBar {
                 self.as_mut().reattach_camera_output();
                 self.publish_host();
             }
-            "rotate" => self.rotate_camera(),
-            "flip" => self.flip_camera(),
-            "shape" => self.cycle_camera_shape(),
-            "corner" => self.snap_self_view_to_next_corner(),
-            "show" | "hide" => self.set_self_view_visible(command == "show"),
-            "S" | "M" | "L" => {
-                self.as_mut().rust_mut().geometry.pixels = self_view_pixels(command);
+            BarCommand::Rotate => self.rotate_camera(),
+            BarCommand::Flip => self.flip_camera(),
+            BarCommand::CycleShape => self.cycle_camera_shape(),
+            BarCommand::ApplyStyle => self.apply_camera_style(),
+            BarCommand::NextCorner => self.snap_self_view_to_next_corner(),
+            BarCommand::SnapCorner(corner) => self.snap_self_view_to_corner(&qstring(corner)),
+            BarCommand::SetVisible(visible) => self.set_self_view_visible(visible),
+            BarCommand::SetSize(size) => {
+                self.as_mut().rust_mut().geometry.pixels = self_view_pixels(size);
                 let mut preferences = RecordingPreferences::load();
-                preferences.self_view_size = command.to_owned();
+                preferences.self_view_size = size.to_owned();
                 let _ = preferences.save();
                 let screen_size = self.geometry.screen_size;
                 self.as_mut().rust_mut().geometry.set_screen_size(screen_size);
@@ -1027,10 +1091,12 @@ impl qobject::RecordingBar {
         if self.adopted && state::recording_state().value("overlay_exclusion").to_string_or("") == "fallback" {
             return;
         }
-        let Some((x, y)) = self.geometry.saved_position() else { return };
         let mut preferences = RecordingPreferences::load();
-        preferences.self_view_x = x;
-        preferences.self_view_y = y;
+        if let Some((x, y)) = self.geometry.saved_position() {
+            preferences.self_view_x = x;
+            preferences.self_view_y = y;
+        }
+        preferences.webcam.insert("position", self.geometry.current_corner());
         let _ = preferences.save();
     }
 
