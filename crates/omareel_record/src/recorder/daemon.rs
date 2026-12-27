@@ -317,6 +317,7 @@ pub fn daemon_region(arguments: &[String]) -> CaptureRegion {
 #[allow(clippy::too_many_arguments)]
 fn initial_state(
     options: &RecordOptions,
+    preferences: &RecordingPreferences,
     region: &CaptureRegion,
     daemon_pid: i64,
     bundle: &str,
@@ -339,6 +340,9 @@ fn initial_state(
     state.insert("camera_height", options.webcam_height);
     state.insert("camera_rotation", options.webcam_rotation);
     state.insert("camera_flip_horizontal", options.webcam_flip_horizontal);
+    state.insert("camera_shape", preferences.camera_shape());
+    state.insert("camera_radius", preferences.camera_radius());
+    state.insert("camera_position", preferences.self_view_corner());
     state.insert("capture_mode", mode_name(region.mode));
     state.insert("capture_x", region.x);
     state.insert("capture_y", region.y);
@@ -549,6 +553,7 @@ pub fn daemon_main(arguments: &[String], warn: &dyn Fn(&str)) -> i32 {
     let mut countdown_end_us = 0i64;
     let mut state = initial_state(
         &options,
+        &preferences,
         &region,
         daemon_pid,
         &bundle,
@@ -1040,18 +1045,15 @@ pub fn daemon_main(arguments: &[String], warn: &dyn Fn(&str)) -> i32 {
                 }
                 capture.insert(
                     "camera",
-                    camera_capture_block(
-                        &options.webcam_device,
-                        options.webcam_height,
+                    camera_capture_from_state(
+                        &options,
+                        &preferences,
+                        &camera_state,
                         stream.value("width").to_int(0),
                         stream.value("height").to_int(0),
                         fps,
                         camera_first_frame_us,
                         &camera_backend,
-                        camera_state.value("camera_rotation").to_int(options.webcam_rotation),
-                        camera_state.value("camera_flip_horizontal").to_bool(options.webcam_flip_horizontal),
-                        &camera_state.value("camera_shape").to_string_or("round"),
-                        camera_state.value("camera_radius").to_double(16.0),
                     ),
                 );
             } else {
@@ -1130,6 +1132,40 @@ pub fn daemon_main(arguments: &[String], warn: &dyn Fn(&str)) -> i32 {
     if ok { 0 } else { 2 }
 }
 
+/// Builds `capture.json`'s `camera` object from the recording's live state, falling back to
+/// the saved launcher preferences so corner, shape, and corner radius reach a new project even
+/// when the recording bar never ran or was never clicked.
+#[allow(clippy::too_many_arguments)]
+fn camera_capture_from_state(
+    options: &RecordOptions,
+    preferences: &RecordingPreferences,
+    camera_state: &Object,
+    width: i32,
+    height: i32,
+    fps: f64,
+    first_frame_us: i64,
+    backend: &str,
+) -> Object {
+    let mut block = camera_capture_block(
+        &options.webcam_device,
+        options.webcam_height,
+        width,
+        height,
+        fps,
+        first_frame_us,
+        backend,
+        camera_state.value("camera_rotation").to_int(options.webcam_rotation),
+        camera_state.value("camera_flip_horizontal").to_bool(options.webcam_flip_horizontal),
+        &camera_state.value("camera_shape").to_string_or(preferences.camera_shape()),
+        camera_state.value("camera_radius").to_double(f64::from(preferences.camera_radius())),
+    );
+    let position = camera_state.value("camera_position").to_string_or(preferences.self_view_corner());
+    let normalized = omareel_core::recording_preferences::normalize_camera_corner(&position)
+        .unwrap_or_else(|| preferences.self_view_corner());
+    block.insert("position", normalized);
+    block
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1195,5 +1231,57 @@ mod tests {
         let whole = CaptureRegion { mode: CaptureMode::Fullscreen, ..region.clone() };
         assert_eq!(gsr_arguments(&whole, false, &RecordOptions::default(), "v")[..4], ["-w", "DP-1", "-s", "0x0"]);
         assert_eq!(gsr_arguments(&whole, true, &RecordOptions::default(), "v")[1], "region");
+    }
+
+    #[test]
+    fn camera_capture_carries_corner_shape_and_radius_from_preferences_and_state() {
+        let mut preferences = RecordingPreferences::default();
+        assert!(preferences.set_self_view_corner("top-left"));
+        assert!(preferences.set_self_view_shape("rounded", 24));
+        preferences.set_camera_radius(28);
+        let options = RecordOptions { webcam: true, ..RecordOptions::default() };
+
+        // Initial state seeds recording.json from preferences.
+        let state = initial_state(
+            &options,
+            &preferences,
+            &CaptureRegion::default(),
+            1,
+            "/tmp/b.omareel",
+            0,
+            "ext-image-copy-capture",
+            true,
+            "DP-1",
+            &super::super::self_view::SelfViewPlacement::default(),
+            0,
+        );
+        assert_eq!(state.value("camera_position").to_string_or(""), "top-left");
+        assert_eq!(state.value("camera_shape").to_string_or(""), "square");
+        assert_eq!(state.value("camera_radius").to_int(-1), 28);
+
+        // Without live state overrides, capture.json inherits the launcher preferences.
+        let from_prefs =
+            camera_capture_from_state(&options, &preferences, &Object::new(), 1920, 1080, 30.0, 10, "ffmpeg-pipe");
+        assert_eq!(from_prefs.value("position").to_string_or(""), "top-left");
+        assert_eq!(from_prefs.value("shape").to_string_or(""), "square");
+        assert_eq!(from_prefs.value("radius").to_double(-1.0), 28.0);
+
+        // Live state changes during recording (e.g. corner shortcut or shape cycle) override preferences.
+        let mut live = Object::new();
+        live.insert("camera_position", "top-right");
+        live.insert("camera_shape", "square");
+        live.insert("camera_radius", 0);
+        let from_live =
+            camera_capture_from_state(&options, &preferences, &live, 1920, 1080, 30.0, 10, "ffmpeg-pipe");
+        assert_eq!(from_live.value("position").to_string_or(""), "top-right");
+        assert_eq!(from_live.value("shape").to_string_or(""), "square");
+        assert_eq!(from_live.value("radius").to_double(-1.0), 0.0);
+
+        // Unknown live position falls back to preferences.
+        let mut bad = Object::new();
+        bad.insert("camera_position", "middle");
+        let fallback =
+            camera_capture_from_state(&options, &preferences, &bad, 1920, 1080, 30.0, 10, "ffmpeg-pipe");
+        assert_eq!(fallback.value("position").to_string_or(""), "top-left");
     }
 }

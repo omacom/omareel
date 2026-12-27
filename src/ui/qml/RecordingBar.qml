@@ -409,4 +409,35 @@ ApplicationWindow {
             }
         }
     }
+
+    Shortcut {
+        sequence: "Ctrl+1"
+        context: Qt.ApplicationShortcut
+        enabled: recordingBar.webcam
+        onActivated: recordingBar.snapSelfViewToCorner("top-left")
+    }
+    Shortcut {
+        sequence: "Ctrl+2"
+        context: Qt.ApplicationShortcut
+        enabled: recordingBar.webcam
+        onActivated: recordingBar.snapSelfViewToCorner("top-right")
+    }
+    Shortcut {
+        sequence: "Ctrl+3"
+        context: Qt.ApplicationShortcut
+        enabled: recordingBar.webcam
+        onActivated: recordingBar.snapSelfViewToCorner("bottom-left")
+    }
+    Shortcut {
+        sequence: "Ctrl+4"
+        context: Qt.ApplicationShortcut
+        enabled: recordingBar.webcam
+        onActivated: recordingBar.snapSelfViewToCorner("bottom-right")
+    }
+    Shortcut {
+        sequence: "Ctrl+Shift+C"
+        context: Qt.ApplicationShortcut
+        enabled: recordingBar.webcam
+        onActivated: recordingBar.snapSelfViewToNextCorner()
+    }
 }

@@ -105,6 +105,9 @@ pub mod qobject {
         #[qproperty(bool, webcam_flip_horizontal, READ = webcam_flip_horizontal, WRITE = set_webcam_flip_horizontal, NOTIFY = recording_preferences_changed)]
         #[qproperty(bool, self_view_enabled, READ = self_view_enabled, WRITE = set_self_view_enabled, NOTIFY = recording_preferences_changed)]
         #[qproperty(QString, self_view_size, READ = self_view_size, WRITE = set_self_view_size, NOTIFY = recording_preferences_changed)]
+        #[qproperty(QString, self_view_corner, READ = self_view_corner, WRITE = set_self_view_corner, NOTIFY = recording_preferences_changed)]
+        #[qproperty(QString, self_view_shape, READ = self_view_shape, WRITE = set_self_view_shape, NOTIFY = recording_preferences_changed)]
+        #[qproperty(i32, self_view_radius, READ = self_view_radius, WRITE = set_self_view_radius, NOTIFY = recording_preferences_changed)]
         #[qproperty(bool, countdown_before_recording, READ = countdown_before_recording, WRITE = set_countdown_before_recording, NOTIFY = recording_preferences_changed)]
         #[qproperty(QVariant, webcam_camera_device, READ = webcam_camera_device, NOTIFY = recording_preferences_changed)]
         #[qproperty(bool, webcam_preview_available, READ = webcam_preview_available, NOTIFY = webcam_devices_changed)]
@@ -155,6 +158,9 @@ pub mod qobject {
         fn webcam_flip_horizontal(self: &Launcher) -> bool;
         fn self_view_enabled(self: &Launcher) -> bool;
         fn self_view_size(self: &Launcher) -> QString;
+        fn self_view_corner(self: &Launcher) -> QString;
+        fn self_view_shape(self: &Launcher) -> QString;
+        fn self_view_radius(self: &Launcher) -> i32;
         fn countdown_before_recording(self: &Launcher) -> bool;
         fn webcam_camera_device(self: &Launcher) -> QVariant;
         fn webcam_preview_available(self: &Launcher) -> bool;
@@ -170,6 +176,9 @@ pub mod qobject {
         fn set_webcam_flip_horizontal(self: Pin<&mut Launcher>, value: bool);
         fn set_self_view_enabled(self: Pin<&mut Launcher>, value: bool);
         fn set_self_view_size(self: Pin<&mut Launcher>, value: &QString);
+        fn set_self_view_corner(self: Pin<&mut Launcher>, value: &QString);
+        fn set_self_view_shape(self: Pin<&mut Launcher>, value: &QString);
+        fn set_self_view_radius(self: Pin<&mut Launcher>, value: i32);
         fn set_countdown_before_recording(self: Pin<&mut Launcher>, value: bool);
 
         #[qinvokable]
@@ -253,6 +262,11 @@ pub struct LauncherRust {
     webcam_flip_horizontal: bool,
     self_view_enabled: bool,
     self_view_size: String,
+    self_view_corner: String,
+    self_view_shape: String,
+    self_view_radius: i32,
+    /// Remembers the last positive corner radius while `self_view_shape` is sharp or round.
+    self_view_rounded_radius: i32,
     webcam_devices: QList<QVariant>,
     /// The cameras of the last refresh, in LauncherBase's order.
     cameras: Vec<CameraDevice>,
@@ -290,6 +304,10 @@ impl Default for LauncherRust {
             webcam_flip_horizontal: false,
             self_view_enabled: true,
             self_view_size: "M".into(),
+            self_view_corner: "bottom-right".into(),
+            self_view_shape: "round".into(),
+            self_view_radius: 16,
+            self_view_rounded_radius: 16,
             webcam_devices: QList::default(),
             cameras: Vec::new(),
             chosen_webcam_device: String::new(),
@@ -467,6 +485,10 @@ impl cxx_qt::Initialize for qobject::Launcher {
             rust.webcam_flip_horizontal = preferences.webcam_flip_horizontal;
             rust.self_view_enabled = preferences.self_view_enabled;
             rust.self_view_size = preferences.self_view_size.clone();
+            rust.self_view_corner = preferences.self_view_corner().into();
+            rust.self_view_shape = preferences.self_view_shape().into();
+            rust.self_view_radius = preferences.camera_radius();
+            rust.self_view_rounded_radius = if rust.self_view_radius > 0 { rust.self_view_radius } else { 16 };
             rust.countdown_before_recording = preferences.countdown_before_recording;
         }
         self.as_mut().refresh_audio_devices();
@@ -565,6 +587,18 @@ impl qobject::Launcher {
         qstring(&self.self_view_size)
     }
 
+    fn self_view_corner(&self) -> QString {
+        qstring(&self.self_view_corner)
+    }
+
+    fn self_view_shape(&self) -> QString {
+        qstring(&self.self_view_shape)
+    }
+
+    fn self_view_radius(&self) -> i32 {
+        self.self_view_radius
+    }
+
     fn countdown_before_recording(&self) -> bool {
         self.countdown_before_recording
     }
@@ -596,7 +630,7 @@ impl qobject::Launcher {
     // ---------------------------------------------------------------------------------------
     // Setters.
 
-    fn save_recording_preferences(mut self: Pin<&mut Self>) {
+    fn save_recording_preferences_inner(mut self: Pin<&mut Self>, snap_corner: bool) {
         let mut preferences = RecordingPreferences::load();
         preferences.system_audio = self.system_audio;
         preferences.microphone = self.microphone;
@@ -610,9 +644,22 @@ impl qobject::Launcher {
         preferences.self_view_enabled = self.self_view_enabled;
         preferences.self_view_size = self.self_view_size.clone();
         preferences.countdown_before_recording = self.countdown_before_recording;
+        if snap_corner {
+            preferences.set_self_view_corner(&self.self_view_corner);
+        } else {
+            preferences.webcam.insert("position", self.self_view_corner.as_str());
+        }
+        preferences.set_self_view_shape(&self.self_view_shape, self.self_view_rounded_radius);
+        if self.self_view_shape == "rounded" {
+            preferences.set_camera_radius(self.self_view_radius);
+        }
         if let Err(error) = preferences.save() {
             self.as_mut().error_occurred(qstring(&error));
         }
+    }
+
+    fn save_recording_preferences(self: Pin<&mut Self>) {
+        self.save_recording_preferences_inner(false);
     }
 
     fn set_system_audio(mut self: Pin<&mut Self>, value: bool) {
@@ -730,6 +777,58 @@ impl qobject::Launcher {
         self.as_mut().rust_mut().self_view_size = normalized.clone();
         self.as_mut().save_recording_preferences();
         state::send_host_command(&normalized);
+        self.recording_preferences_changed();
+    }
+
+    fn set_self_view_corner(mut self: Pin<&mut Self>, value: &QString) {
+        let Some(normalized) = launcher::normalized_self_view_corner(&value.to_string()) else { return };
+        self.as_mut().rust_mut().self_view_corner = normalized.clone();
+        self.as_mut().save_recording_preferences_inner(true);
+        state::send_host_command(&format!("corner:{normalized}"));
+        self.recording_preferences_changed();
+    }
+
+    fn set_self_view_shape(mut self: Pin<&mut Self>, value: &QString) {
+        let Some(normalized) = launcher::normalized_self_view_shape(&value.to_string()) else { return };
+        if self.self_view_shape == normalized {
+            return;
+        }
+        {
+            let mut rust = self.as_mut().rust_mut();
+            rust.self_view_shape = normalized.clone();
+            if normalized == "square" {
+                rust.self_view_radius = 0;
+            } else if rust.self_view_radius <= 0 {
+                rust.self_view_radius = rust.self_view_rounded_radius.max(1);
+            }
+        }
+        self.as_mut().save_recording_preferences();
+        state::send_host_command("style");
+        self.recording_preferences_changed();
+    }
+
+    fn set_self_view_radius(mut self: Pin<&mut Self>, value: i32) {
+        let normalized = launcher::normalized_self_view_radius(value);
+        let next_shape = if self.self_view_shape == "round" {
+            "round"
+        } else if normalized == 0 {
+            "square"
+        } else {
+            "rounded"
+        };
+        if self.self_view_radius == normalized && self.self_view_shape == next_shape {
+            return;
+        }
+        {
+            let mut rust = self.as_mut().rust_mut();
+            rust.self_view_radius = normalized;
+            if normalized > 0 {
+                rust.self_view_rounded_radius = normalized;
+            }
+            rust.self_view_shape = next_shape.into();
+        }
+        self.as_mut().save_recording_preferences();
+        state::send_host_command("style");
         self.recording_preferences_changed();
     }
 
@@ -870,6 +969,40 @@ impl qobject::Launcher {
             if status != self.self_view_status {
                 self.as_mut().rust_mut().self_view_status = status;
                 self.as_mut().self_view_status_changed();
+            }
+            if host_pid > 0
+                && host.value("pid").to_variant_long_long() == host_pid
+                && host.value("handled_sequence").to_variant_long_long()
+                    == host.value("command_sequence").to_variant_long_long()
+            {
+                let mut changed = false;
+                if let Some(corner) = launcher::normalized_self_view_corner(&host.value("corner").to_string_or("")) {
+                    if corner != self.self_view_corner {
+                        self.as_mut().rust_mut().self_view_corner = corner;
+                        changed = true;
+                    }
+                }
+                if let Some(shape) = launcher::normalized_self_view_shape(&host.value("shape").to_string_or("")) {
+                    if shape != self.self_view_shape {
+                        self.as_mut().rust_mut().self_view_shape = shape;
+                        changed = true;
+                    }
+                }
+                if host.contains("radius") {
+                    let radius =
+                        launcher::normalized_self_view_radius(host.value("radius").to_int(self.self_view_radius));
+                    if radius != self.self_view_radius {
+                        let mut rust = self.as_mut().rust_mut();
+                        rust.self_view_radius = radius;
+                        if radius > 0 {
+                            rust.self_view_rounded_radius = radius;
+                        }
+                        changed = true;
+                    }
+                }
+                if changed {
+                    self.as_mut().recording_preferences_changed();
+                }
             }
         }
         let active = state::is_recording();

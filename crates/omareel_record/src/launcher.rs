@@ -49,6 +49,25 @@ pub fn normalized_self_view_size(value: &str) -> Option<String> {
     matches!(normalized.as_str(), "S" | "M" | "L").then_some(normalized)
 }
 
+/// What `setSelfViewCorner` makes of a value: `top-left`, `top-right`, `bottom-left`, or
+/// `bottom-right` (trimmed and lower-cased), or `None` when ignored.
+pub fn normalized_self_view_corner(value: &str) -> Option<String> {
+    let normalized = qstring::to_lower(qstring::trimmed(value));
+    omareel_core::recording_preferences::normalize_camera_corner(&normalized).map(str::to_owned)
+}
+
+/// What `setSelfViewShape` makes of a value: `round`, `rounded`, or `square` (trimmed and
+/// lower-cased), or `None` when ignored.
+pub fn normalized_self_view_shape(value: &str) -> Option<String> {
+    let normalized = qstring::to_lower(qstring::trimmed(value));
+    matches!(normalized.as_str(), "round" | "rounded" | "square").then_some(normalized)
+}
+
+/// What `setSelfViewRadius` makes of a value: clamped to `[0, 80]`.
+pub fn normalized_self_view_radius(value: i32) -> i32 {
+    omareel_core::recording_preferences::clamp_camera_radius(value)
+}
+
 /// The launcher's note when the capture exclusion plugin is not loaded (the constructor), for
 /// the number of screens.
 pub fn capture_exclusion_note(screens: usize) -> &'static str {
@@ -244,4 +263,31 @@ pub fn record_arguments(
         ]);
     }
     arguments
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_self_view_corner_shape_and_radius() {
+        assert_eq!(normalized_self_view_corner("top-left").as_deref(), Some("top-left"));
+        assert_eq!(normalized_self_view_corner(" Top-Right ").as_deref(), Some("top-right"));
+        assert_eq!(normalized_self_view_corner("bottom-left").as_deref(), Some("bottom-left"));
+        assert_eq!(normalized_self_view_corner("BOTTOM-RIGHT").as_deref(), Some("bottom-right"));
+        assert_eq!(normalized_self_view_corner("center"), None);
+        assert_eq!(normalized_self_view_corner(""), None);
+
+        assert_eq!(normalized_self_view_shape("round").as_deref(), Some("round"));
+        assert_eq!(normalized_self_view_shape(" Rounded ").as_deref(), Some("rounded"));
+        assert_eq!(normalized_self_view_shape("SQUARE").as_deref(), Some("square"));
+        assert_eq!(normalized_self_view_shape("rectangle"), None);
+        assert_eq!(normalized_self_view_shape(""), None);
+
+        assert_eq!(normalized_self_view_radius(-10), 0);
+        assert_eq!(normalized_self_view_radius(0), 0);
+        assert_eq!(normalized_self_view_radius(16), 16);
+        assert_eq!(normalized_self_view_radius(80), 80);
+        assert_eq!(normalized_self_view_radius(200), 80);
+    }
 }

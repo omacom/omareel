@@ -227,11 +227,15 @@ pub fn bundle_project_name(bundle_path: &str) -> String {
 }
 
 /// The project a bundle without `project.json` starts with: [`Project::defaults`], the camera
-/// on when there is one, and its rotation, flip, shape and corner radius as `capture.json`'s
-/// `camera` recorded them.
+/// on when there is one, and its position, rotation, flip, shape and corner radius as
+/// `capture.json`'s `camera` recorded them.
 pub fn new_project(name: &str, source_duration: f64, has_camera: bool, camera_capture: &Object) -> Project {
     let mut project = Project::defaults(name, source_duration);
     project.camera.enabled = has_camera;
+    let position = camera_capture.value("position").to_string_or("bottom-right");
+    if crate::recording_preferences::normalize_camera_corner(&position).is_some() {
+        project.camera.position = position;
+    }
     let rotation = camera_capture.value("rotation").to_int(0);
     if [0, 90, 180, 270].contains(&rotation) {
         project.camera.rotation = rotation;
@@ -241,7 +245,7 @@ pub fn new_project(name: &str, source_duration: f64, has_camera: bool, camera_ca
     if ["round", "square", "rectangle"].contains(&shape.as_str()) {
         project.camera.shape = shape;
     }
-    project.camera.radius = camera_capture.value("radius").to_double(16.0);
+    project.camera.radius = crate::compat::qround::q_bound(0.0, camera_capture.value("radius").to_double(16.0), 80.0);
     project
 }
 
@@ -633,17 +637,41 @@ mod tests {
         assert_eq!(bundle_project_name("/x/plain"), "plain");
         assert_eq!(bundle_project_name("/x/.omareel"), "");
 
-        let capture = qjson::object_from_json(br#"{"rotation":270,"flipHorizontal":true,"shape":"square","radius":4}"#).unwrap();
+        let capture = qjson::object_from_json(
+            br#"{"position":"top-left","rotation":270,"flipHorizontal":true,"shape":"square","radius":4}"#,
+        )
+        .unwrap();
         let project = new_project("n", 3.0, true, &capture);
         assert!(project.camera.enabled);
+        assert_eq!(project.camera.position, "top-left");
         assert_eq!(project.camera.rotation, 270);
         assert!(project.camera.flip_horizontal);
         assert_eq!(project.camera.shape, "square");
         assert_eq!(project.camera.radius, 4.0);
         assert_eq!(project.clips[0].out, 3.0);
-        let capture = qjson::object_from_json(br#"{"rotation":45,"shape":"blob"}"#).unwrap();
+        let sharp = qjson::object_from_json(br#"{"position":"bottom-left","shape":"square","radius":0}"#).unwrap();
+        let project = new_project("n", 3.0, true, &sharp);
+        assert_eq!(
+            (project.camera.position.as_str(), project.camera.shape.as_str(), project.camera.radius),
+            ("bottom-left", "square", 0.0)
+        );
+        let capture = qjson::object_from_json(br#"{"position":"middle","rotation":45,"shape":"blob","radius":120}"#).unwrap();
         let project = new_project("n", 3.0, false, &capture);
-        assert_eq!((project.camera.rotation, project.camera.shape.as_str(), project.camera.radius), (0, "round", 16.0));
+        assert_eq!(
+            (
+                project.camera.position.as_str(),
+                project.camera.rotation,
+                project.camera.shape.as_str(),
+                project.camera.radius,
+            ),
+            ("bottom-right", 0, "round", 80.0)
+        );
+        let empty = qjson::object_from_json(br#"{}"#).unwrap();
+        let project = new_project("n", 3.0, true, &empty);
+        assert_eq!(
+            (project.camera.position.as_str(), project.camera.shape.as_str(), project.camera.radius),
+            ("bottom-right", "round", 16.0)
+        );
 
         let both = qjson::object_from_json(br#"{"first_frame_us":1000000,"camera":{"first_frame_us":1250000}}"#).unwrap();
         assert_eq!(camera_offset(&both), 0.25);
