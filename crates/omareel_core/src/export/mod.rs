@@ -255,21 +255,18 @@ impl ExportJob {
             result?;
             project = loaded;
         } else {
-            project = Project::defaults(&qdir::dir_name(&bundle), media.duration);
-            project.camera.enabled = FileInfo::new(&camera_path).is_file();
-            if let Ok(bytes) = qfile::read_all(qdir::file_path(&bundle, "capture.json")) {
-                let camera = qjson::object_from_json(&bytes).unwrap_or_default().value("camera").to_object();
-                let rotation = camera.value("rotation").to_int(0);
-                if matches!(rotation, 0 | 90 | 180 | 270) {
-                    project.camera.rotation = rotation;
-                }
-                project.camera.flip_horizontal = camera.value("flipHorizontal").to_bool(false);
-                let shape = camera.value("shape").to_string_or("round");
-                if matches!(shape.as_str(), "round" | "square" | "rectangle") {
-                    project.camera.shape = shape;
-                }
-                project.camera.radius = camera.value("radius").to_double(16.0);
-            }
+            let camera = qfile::read_all(qdir::file_path(&bundle, "capture.json"))
+                .ok()
+                .and_then(|bytes| qjson::object_from_json(&bytes))
+                .unwrap_or_default()
+                .value("camera")
+                .to_object();
+            project = crate::editor::new_project(
+                &qdir::dir_name(&bundle),
+                media.duration,
+                FileInfo::new(&camera_path).is_file(),
+                &camera,
+            );
             let input = InputLog::load_bundle(&qdir::absolute_path(&bundle), media.duration)?;
             let clicks: Vec<f64> = input.click_downs(true).iter().map(|event| event.time).collect();
             project.zooms = zoom_timeline::generate(&clicks, media.duration);
