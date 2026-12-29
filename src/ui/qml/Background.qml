@@ -53,6 +53,9 @@ Item {
         // Unsized, sourceSize would be 0x0, which loads the whole image.
         source: width > 0 && height > 0 ? root.settings.resolvedImage || "" : ""
         fillMode: Image.PreserveAspectCrop
+        // As its thumbnail does: a camera may store a photo turned, with a tag that says which
+        // way is up.
+        autoTransform: true
         // Decode at the size drawn (in 256 px steps, so resizing the window rarely reloads it),
         // not the wallpaper's own: a 5K WebP is 80 MB of pixels.
         sourceSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio / 256) * 256,
