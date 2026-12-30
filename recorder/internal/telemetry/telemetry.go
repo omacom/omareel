@@ -290,10 +290,16 @@ func (s *CaptureSpace) toCapture(logicalX, logicalY float64) (float64, float64) 
 	// gpu-screen-recorder fits the current source into the fixed video frame
 	// and centres it, so a resized portal window is letterboxed rather than
 	// stretched across the full frame.
-	outputWidth, outputHeight := fitCaptureResolution(s.sourceWidth, s.sourceHeight, s.width, s.height)
-	targetX, targetY := captureTargetPosition(s.width, s.height, outputWidth, outputHeight)
 	localX := (logicalX - s.x) * s.scale
 	localY := (logicalY - s.y) * s.scale
+	if localX < 0 || localX > s.sourceWidth || localY < 0 || localY > s.sourceHeight {
+		// Keep a pointer outside the source outside the frame. Mapping it
+		// through the centred placement would place it in the black bars,
+		// where the editor treats it as an inside-frame cursor.
+		return -1, -1
+	}
+	outputWidth, outputHeight := fitCaptureResolution(s.sourceWidth, s.sourceHeight, s.width, s.height)
+	targetX, targetY := captureTargetPosition(s.width, s.height, outputWidth, outputHeight)
 	x := targetX + localX*float64(outputWidth)/s.sourceWidth
 	y := targetY + localY*float64(outputHeight)/s.sourceHeight
 	return roundPx(x), roundPx(y)

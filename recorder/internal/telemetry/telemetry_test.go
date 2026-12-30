@@ -288,6 +288,10 @@ func TestCaptureSpaceCentersAResizedPortalWindow(t *testing.T) {
 	if bounds.X != 240 || bounds.Y != 0 || bounds.Width != 960 || bounds.Height != 1080 {
 		t.Fatalf("centred resize bounds = %+v, want 240,0 960x1080", bounds)
 	}
+	// A pointer in the newly letterboxed area must not map into the frame.
+	if x, y := space.toCapture(200, 540); x != -1 || y != -1 {
+		t.Fatalf("letterbox pointer = (%v, %v), want (-1, -1)", x, y)
+	}
 }
 
 func TestTelemetryLinesMatchTheContract(t *testing.T) {
