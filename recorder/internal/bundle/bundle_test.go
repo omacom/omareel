@@ -357,6 +357,46 @@ func TestReadCaptureParsesRegion(t *testing.T) {
 	}
 }
 
+func TestReadCaptureKeepsPortalSourceGeometry(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "telemetry.jsonl")
+	text := `{"type":"start","t":0,"t0_ns":1,"fps":60,"capture":{"kind":"portal","target":"portal","monitor":"DP-2","x":1920,"y":100,"source_width":3840,"source_height":2160,"width":1920,"height":1080,"scale":2}}`
+	if err := os.WriteFile(path, []byte(text+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	capture := ReadCapture(path)
+	if !capture.GeometryKnown || capture.X != 1920 || capture.Y != 100 ||
+		capture.Width != 1920 || capture.Height != 1080 {
+		t.Fatalf("portal capture = %+v, want its logical source rectangle", capture)
+	}
+	unknown := ReadCapture(filepath.Join(t.TempDir(), "missing.jsonl"))
+	if unknown.GeometryKnown || unknown.Width != 0 || unknown.Height != 0 {
+		t.Fatalf("missing capture geometry = %+v", unknown)
+	}
+}
+
+func TestPortalManualZoomUsesTheResolvedSource(t *testing.T) {
+	capture := Capture{
+		Mode: "portal", Target: "portal", X: 1920, Y: 100,
+		Width: 1920, Height: 1080, Scale: 2, GeometryKnown: true,
+	}
+	samples := traceSamples(Spec{
+		Capture: capture,
+		Zoom: writeTrace(t, []traceSample{
+			{TUS: 1_000_000, Zoom: 2, X: 2880, Y: 640},
+		}),
+	})
+	if len(samples) != 1 || samples[0].xNorm != 0.5 || samples[0].yNorm != 0.5 {
+		t.Fatalf("portal trace samples = %+v, want the pointer at frame centre", samples)
+	}
+	unknown := traceSamples(Spec{
+		Capture: Capture{Mode: "portal", Target: "portal"},
+		Zoom:    writeTrace(t, []traceSample{{TUS: 1_000_000, Zoom: 2, X: 2880, Y: 640}}),
+	})
+	if len(unknown) != 0 {
+		t.Fatalf("unknown portal geometry produced samples: %+v", unknown)
+	}
+}
+
 func TestCameraSizeFraction(t *testing.T) {
 	rows := map[string]float64{"small": 0.18, "medium": 0.25, "large": 0.3375, "": 0.25, "off": 0.25}
 	for name, want := range rows {

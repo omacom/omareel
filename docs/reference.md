@@ -637,7 +637,10 @@ already has a saved portal source in
 `$XDG_STATE_HOME/omarchy/reel/portal-<monitor>.token`. Reel never opens the
 system screen-share picker on its own; without a saved source the monitor
 records directly through KMS at 1×. `reel start --target portal` records
-through the portal and supports manual zoom directly. Pausing or stopping
+through the portal and supports manual zoom directly. The recorder reads the
+selected monitor, window, or region rectangle from the compositor plugin so
+pointer telemetry and manual zoom keyframes map correctly even when the source
+is off the primary output or scaled. Pausing or stopping
 resets the view to 1×. The recorder writes each live interval into the bundle's
 `project.json`; the editor applies them and draws the synthetic cursor for the
 whole take. During an applied manual zoom it follows the recorded pointer

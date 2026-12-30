@@ -226,10 +226,12 @@ func (s *Service) runTake(ctx context.Context, settings *config.Settings, choice
 
 	// Pointer telemetry always runs: the bundle's input.jsonl is what the editor
 	// draws the pointer and clicks from. Resolve the native source geometry now
-	// and apply the selected backend's encoded size once it has launched.
+	// and apply the selected backend's encoded size once it has launched. A
+	// portal target chooses its actual source after launch, so resolve that
+	// from the compositor once the first frame exists.
 	trackPointer := true
 	var space *telemetry.CaptureSpace
-	if trackPointer {
+	if trackPointer && target != "portal" {
 		resolved, code := telemetry.ResolveCaptureSpace(target, choice.Kind, choice.Monitor, "")
 		if code != "" {
 			s.logf("telemetry: cannot map %s (%s); the take continues without pointer data", target, code.Code())
@@ -244,23 +246,8 @@ func (s *Service) runTake(ctx context.Context, settings *config.Settings, choice
 		prepared = telemetry.NewPreparedTelemetry(s.paths, space)
 	}
 	telemetryReady := prepared != nil && prepared.Available()
-	if trackPointer && !telemetryReady {
-		code := telemetry.SourceErrorUnsupportedTarget
-		if prepared != nil {
-			if preparedCode, ok := prepared.ErrorCode(); ok {
-				code = preparedCode
-			} else if space != nil {
-				code = telemetry.SourceErrorNoDevice
-			}
-		}
-		message := fmt.Sprintf(
-			"telemetry: unavailable (%s); the take continues without pointer data",
-			code.Code(),
-		)
-		if hint, ok := code.Hint(); ok {
-			message += " — " + hint
-		}
-		s.logf("%s", message)
+	if trackPointer && space != nil && !telemetryReady {
+		s.logTelemetryUnavailable(prepared, space)
 	}
 
 	platform.RemoveQuiet(s.paths.Socket)
@@ -317,6 +304,10 @@ func (s *Service) runTake(ctx context.Context, settings *config.Settings, choice
 	cpuEncoder := hasRecordingBackend(backends, backendGPU) && needsCPUEncoder()
 	if cpuEncoder {
 		s.logf("capture: AMD Polaris detected; encoding on the CPU to avoid a VCE hang")
+	}
+	var existingPortalSessions []process.ScreenCapture
+	if target == "portal" {
+		existingPortalSessions, _ = process.ScreenCaptures()
 	}
 
 	for _, backend := range backends {
@@ -504,6 +495,18 @@ func (s *Service) runTake(ctx context.Context, settings *config.Settings, choice
 		return "", errors.New(message)
 	}
 
+	if target == "portal" && space == nil {
+		space = resolvePortalSpace(existingPortalSessions, choice.Monitor)
+		if space != nil {
+			prepared = telemetry.NewPreparedTelemetry(s.paths, space)
+			telemetryReady = prepared != nil && prepared.Available()
+			if !telemetryReady {
+				s.logTelemetryUnavailable(prepared, space)
+			}
+		} else {
+			s.logf("telemetry: cannot identify the portal source; the take continues without pointer data")
+		}
+	}
 	if space != nil {
 		selected := space.WithResolution(telemetryResolution(launched.backend, settings.Resolution))
 		space = &selected
@@ -716,6 +719,56 @@ func portalCaptureForMonitor(target string, settings *config.Settings, portalTok
 // fallback just for the preview.
 func directWebcamPreview(backends []encBackend) bool {
 	return !hasRecordingBackend(backends, backendGPU) && hasRecordingBackend(backends, backendWF)
+}
+
+// resolvePortalSpace reads the portal source the compositor actually opened.
+// The loaded capture plugin reports active screencast sessions; when an older
+// plugin cannot, a known fallback monitor still maps that output.
+func resolvePortalSpace(before []process.ScreenCapture, fallbackMonitor string) *telemetry.CaptureSpace {
+	for attempt := 0; attempt < 3; attempt++ {
+		if after, ok := process.ScreenCaptures(); ok {
+			if capture, found := process.NewScreenCapture(before, after); found {
+				if space, code := telemetry.ResolvePortalCaptureSpace(telemetry.PortalSource{
+					Monitor:      capture.Monitor,
+					X:            capture.X,
+					Y:            capture.Y,
+					SourceWidth:  capture.SourceWidth,
+					SourceHeight: capture.SourceHeight,
+					Scale:        capture.Scale,
+				}, ""); code == "" {
+					return space
+				}
+			}
+		}
+		if attempt < 2 {
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	if fallbackMonitor != "" {
+		if space, code := telemetry.ResolveCaptureSpace("portal", "portal", fallbackMonitor, ""); code == "" {
+			return space
+		}
+	}
+	return nil
+}
+
+func (s *Service) logTelemetryUnavailable(prepared *telemetry.PreparedTelemetry, space *telemetry.CaptureSpace) {
+	code := telemetry.SourceErrorUnsupportedTarget
+	if prepared != nil {
+		if preparedCode, ok := prepared.ErrorCode(); ok {
+			code = preparedCode
+		} else if space != nil {
+			code = telemetry.SourceErrorNoDevice
+		}
+	}
+	message := fmt.Sprintf(
+		"telemetry: unavailable (%s); the take continues without pointer data",
+		code.Code(),
+	)
+	if hint, ok := code.Hint(); ok {
+		message += " — " + hint
+	}
+	s.logf("%s", message)
 }
 
 // telemetryResolution is the encoded frame size telemetry maps pointer

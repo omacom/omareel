@@ -122,9 +122,16 @@ is checked at draw time. There is no retained per-monitor state.
 ```sh
 hyprctl reel-exclude status
 hyprctl reel-exclude cursor
+hyprctl reel-exclude capture
 hyprctl reel-exclude add my-display-overlay-
 hyprctl reel-exclude remove my-display-overlay-
 ```
+
+`capture` lists the active compositor screencast source rectangles with their
+logical position, physical size, and scale. The recorder reads it after a
+desktop-portal take produces its first frame so pointer telemetry and manual
+zoom keyframes use the monitor, window, or region the portal actually selected.
+Older 0.56 plugin builds return an empty list.
 
 The JSON status contains version, `built_hash`, `unzoomed_capture`,
 `cursor_exclusion`, prefixes, and

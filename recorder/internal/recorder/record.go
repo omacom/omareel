@@ -529,7 +529,7 @@ func (s *Service) Stop(discard bool) (string, error) {
 		audioMic = settings.MicrophoneAudio
 		audioDevice = settings.MicrophoneDevice
 		openEditor = settings.OpenEditor
-		manualZoomRigid = settings.ManualZoom && settings.FollowPointer
+		manualZoomRigid = manualZoomRigidForTake(settings, current)
 		quality = settings.Quality
 		resolution = settings.Resolution
 		exportQuality = config.NormalizeExportQuality(settings.ExportQuality, settings.Quality)
@@ -594,6 +594,16 @@ func (s *Service) Stop(discard bool) (string, error) {
 	platform.RemoveQuiet(s.paths.Starting)
 	platform.RemoveQuiet(s.paths.Cancel)
 	return outputFile, nil
+}
+
+// manualZoomRigidForTake matches the camera the live take actually used.
+// Portal captures keep the detached camera regardless of zoomFollow, so its
+// saved manual zoom must not be centred rigidly by the editor.
+func manualZoomRigidForTake(settings *config.Settings, current state.TakeState) bool {
+	if settings == nil || !settings.ManualZoom || !settings.FollowPointer {
+		return false
+	}
+	return current.TargetKind != "portal" && current.Target != "portal"
 }
 
 // resolveCapturePaths resolves the raw capture and final output for a take

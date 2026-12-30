@@ -10,6 +10,39 @@ import (
 	"github.com/omacom/reel/internal/state"
 )
 
+func TestManualZoomRigidMatchesTheLiveCamera(t *testing.T) {
+	settings := config.DefaultSettings()
+	settings.ManualZoom = true
+	settings.FollowPointer = true
+	cases := []struct {
+		name      string
+		take      state.TakeState
+		settings  config.Settings
+		wantRigid bool
+	}{
+		{"monitor follow is rigid", state.TakeState{TargetKind: "monitor", Target: "monitor:DP-1"}, settings, true},
+		{"portal stays detached", state.TakeState{TargetKind: "portal", Target: "portal"}, settings, false},
+		{"portal monitor capture stays detached", state.TakeState{TargetKind: "portal", Target: "monitor:DP-1"}, settings, false},
+		{"push camera is detached", state.TakeState{TargetKind: "monitor"}, func() config.Settings {
+			s := settings
+			s.FollowPointer = false
+			return s
+		}(), false},
+		{"manual zoom off", state.TakeState{TargetKind: "monitor"}, func() config.Settings {
+			s := settings
+			s.ManualZoom = false
+			return s
+		}(), false},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			if got := manualZoomRigidForTake(&test.settings, test.take); got != test.wantRigid {
+				t.Errorf("manualZoomRigidForTake = %t, want %t", got, test.wantRigid)
+			}
+		})
+	}
+}
+
 func TestTelemetryResolutionFollowsTheSelectedBackend(t *testing.T) {
 	cases := []struct {
 		name       string

@@ -42,15 +42,14 @@ func MigrateShellSettings(paths platform.Paths) {
 	if _, exists := document["shellSettingsMigrated"]; !exists {
 		if saved, found, present := readShellSettings(paths); !present || found {
 			if found {
+				// Older engine saves materialized empty defaults for these keys.
+				// Only a non-empty engine value is an explicit choice; the
+				// migration marker above keeps a later clear cleared.
 				if settings.OutputDir == "" && saved.OutputDir != "" {
-					if _, set := document["outputDir"]; !set {
-						document["outputDir"] = saved.OutputDir
-					}
+					document["outputDir"] = saved.OutputDir
 				}
 				if settings.ExportQuality == "" && saved.ExportQuality != "" {
-					if _, set := document["exportQuality"]; !set {
-						document["exportQuality"] = saved.ExportQuality
-					}
+					document["exportQuality"] = saved.ExportQuality
 				}
 			}
 			document["shellSettingsMigrated"] = true

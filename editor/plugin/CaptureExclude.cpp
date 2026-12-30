@@ -16,6 +16,10 @@
 #include <hyprland/src/protocols/core/Compositor.hpp>
 #include <hyprland/src/managers/SessionLockManager.hpp>
 #include <hyprland/src/pointer/PointerManager.hpp>
+#if REEL_HYPRLAND_MINOR >= 57
+#include <hyprland/src/desktop/view/window/Window.hpp>
+#include <hyprland/src/managers/screenshare/ScreenshareManager.hpp>
+#endif
 #include <algorithm>
 #include <sstream>
 #include <stdexcept>
@@ -109,6 +113,42 @@ template <typename Tag, typename Tag::Type Member> struct CursorSurfaceMemberAcc
 };
 template struct CursorSurfaceMemberAccess<CursorHasSurfaceMember, &Render::IHyprRenderer::m_cursorHasSurface>;
 #if REEL_HYPRLAND_MINOR >= 57
+struct CaptureSessionsMember {
+    using Type = std::vector<WP<Screenshare::CScreenshareSession>> Screenshare::CScreenshareManager::*;
+    friend Type captureSessionsMember(CaptureSessionsMember);
+};
+template <typename Tag, typename Tag::Type Member> struct CaptureSessionsMemberAccess {
+    friend typename Tag::Type captureSessionsMember(Tag) { return Member; }
+};
+template struct CaptureSessionsMemberAccess<CaptureSessionsMember, &Screenshare::CScreenshareManager::m_sessions>;
+
+struct CaptureTypeMember {
+    using Type = Screenshare::eScreenshareType Screenshare::CScreenshareSession::*;
+    friend Type captureTypeMember(CaptureTypeMember);
+};
+template <typename Tag, typename Tag::Type Member> struct CaptureTypeMemberAccess {
+    friend typename Tag::Type captureTypeMember(Tag) { return Member; }
+};
+template struct CaptureTypeMemberAccess<CaptureTypeMember, &Screenshare::CScreenshareSession::m_type>;
+
+struct CaptureWindowMember {
+    using Type = PHLWINDOWREF Screenshare::CScreenshareSession::*;
+    friend Type captureWindowMember(CaptureWindowMember);
+};
+template <typename Tag, typename Tag::Type Member> struct CaptureWindowMemberAccess {
+    friend typename Tag::Type captureWindowMember(Tag) { return Member; }
+};
+template struct CaptureWindowMemberAccess<CaptureWindowMember, &Screenshare::CScreenshareSession::m_window>;
+
+struct CaptureBoxMember {
+    using Type = CBox Screenshare::CScreenshareSession::*;
+    friend Type captureBoxMember(CaptureBoxMember);
+};
+template <typename Tag, typename Tag::Type Member> struct CaptureBoxMemberAccess {
+    friend typename Tag::Type captureBoxMember(Tag) { return Member; }
+};
+template struct CaptureBoxMemberAccess<CaptureBoxMember, &Screenshare::CScreenshareSession::m_captureBox>;
+
 SP<IPC::Socket1::SCommand> command;
 using LayerFn = void (*)(Render::IHyprRenderer*, Render::CRenderContext&, PHLLS, PHLMONITOR, const Time::steady_tp&, bool, bool, bool);
 using MirrorFn = bool (*)(Render::GL::CHyprOpenGLImpl*, Render::CRenderContext&, const CBox&);
@@ -390,6 +430,84 @@ std::string quote(const std::string& text) {
     return result + "\"";
 }
 
+std::string captureStatus() {
+#if REEL_HYPRLAND_MINOR >= 57
+    // The desktop portal selects its source after the encoder launches, so
+    // read the active compositor screenshare sessions back for the recorder.
+    auto number = [](double value) { return std::format("{:.4f}", value); };
+    std::string result = "{\"version\":1,\"sessions\":[";
+    bool first = true;
+    auto& manager = Screenshare::mgr();
+    if (manager) {
+        const auto& sessions = manager.get()->*captureSessionsMember(CaptureSessionsMember{});
+        for (const auto& weak : sessions) {
+            const auto session = weak.lock();
+            if (!session || !session->isActive())
+                continue;
+            const auto type = session.get()->*captureTypeMember(CaptureTypeMember{});
+            const auto monitor = session->monitor();
+            if (!monitor)
+                continue;
+            const double scale = monitor->m_scale > 0 ? monitor->m_scale : 1.0;
+            std::string kind;
+            double x = 0, y = 0, width = 0, height = 0;
+            if (type == Screenshare::SHARE_WINDOW) {
+                const auto window = (session.get()->*captureWindowMember(CaptureWindowMember{})).lock();
+                if (!window)
+                    continue;
+                const auto box = window->geometricBox(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
+                if (box.w <= 0 || box.h <= 0)
+                    continue;
+                kind = "window";
+                x = box.x;
+                y = box.y;
+                const auto buffer = session->bufferSize();
+                width = buffer.x;
+                height = buffer.y;
+                if (width <= 0 || height <= 0) {
+                    width = box.w * scale;
+                    height = box.h * scale;
+                }
+            } else if (type == Screenshare::SHARE_REGION) {
+                const auto box = session.get()->*captureBoxMember(CaptureBoxMember{});
+                if (box.w <= 0 || box.h <= 0)
+                    continue;
+                kind = "region";
+                // The region box is in physical pixels relative to its output.
+                x = monitor->m_position.x + box.x / scale;
+                y = monitor->m_position.y + box.y / scale;
+                width = box.w;
+                height = box.h;
+            } else if (type == Screenshare::SHARE_MONITOR || type == Screenshare::SHARE_WORKSPACE) {
+                kind = type == Screenshare::SHARE_MONITOR ? "monitor" : "workspace";
+                x = monitor->m_position.x;
+                y = monitor->m_position.y;
+                width = monitor->m_transformedSize.x;
+                height = monitor->m_transformedSize.y;
+            } else {
+                continue;
+            }
+            if (width <= 0 || height <= 0)
+                continue;
+            if (!first)
+                result += ",";
+            first = false;
+            result += "{\"id\":" + quote(std::format("0x{:x}", reinterpret_cast<uintptr_t>(session.get())))
+                + ",\"kind\":" + quote(kind)
+                + ",\"monitor\":" + quote(monitor->m_name)
+                + ",\"x\":" + number(x)
+                + ",\"y\":" + number(y)
+                + ",\"source_width\":" + number(width)
+                + ",\"source_height\":" + number(height)
+                + ",\"scale\":" + number(scale) + "}";
+        }
+    }
+    return result + "]}";
+#else
+    return "{\"version\":1,\"sessions\":[]}";
+#endif
+}
+
 std::string status() {
     std::string result = "{\"version\":" + quote(VERSION) + ",\"built_hash\":" + quote(GIT_COMMIT_HASH)
         + ",\"unzoomed_capture\":" + (UNZOOMED_CAPTURE ? "true" : "false")
@@ -477,12 +595,13 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE owner) {
             input >> name >> action >> prefix >> extra;
             if (action == "status" && prefix.empty()) return status();
             if (action == "cursor" && prefix.empty()) return cursorStatus();
+            if (action == "capture" && prefix.empty()) return captureStatus();
             if ((action == "add" || action == "remove") && !prefix.empty() && extra.empty()) {
                 if (action == "add" && std::ranges::find(prefixes, prefix) == prefixes.end()) prefixes.push_back(prefix);
                 if (action == "remove") std::erase(prefixes, prefix);
                 return status();
             }
-            return std::string{"{\"error\":\"usage: reel-exclude status | cursor | add <prefix> | remove <prefix>\"}"};
+            return std::string{"{\"error\":\"usage: reel-exclude status | cursor | capture | add <prefix> | remove <prefix>\"}"};
         }});
     if (!command) {
         layerHook.remove();

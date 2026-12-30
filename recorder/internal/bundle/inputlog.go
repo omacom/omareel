@@ -31,14 +31,16 @@ type telemetryLine struct {
 }
 
 type captureSpace struct {
-	Kind    string  `json:"kind"`
-	Target  string  `json:"target"`
-	Monitor string  `json:"monitor"`
-	X       int64   `json:"x"`
-	Y       int64   `json:"y"`
-	Width   uint32  `json:"width"`
-	Height  uint32  `json:"height"`
-	Scale   float64 `json:"scale"`
+	Kind         string  `json:"kind"`
+	Target       string  `json:"target"`
+	Monitor      string  `json:"monitor"`
+	X            float64 `json:"x"`
+	Y            float64 `json:"y"`
+	SourceWidth  float64 `json:"source_width"`
+	SourceHeight float64 `json:"source_height"`
+	Width        uint32  `json:"width"`
+	Height       uint32  `json:"height"`
+	Scale        float64 `json:"scale"`
 }
 
 // keyLine is one keyboard event from the recorder's keyboard listener.

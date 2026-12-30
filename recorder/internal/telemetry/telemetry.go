@@ -53,14 +53,26 @@ type CaptureSpace struct {
 	kind         string
 	target       string
 	monitor      string
-	x            int64
-	y            int64
+	x            float64
+	y            float64
 	sourceWidth  float64
 	sourceHeight float64
 	width        uint32
 	height       uint32
 	scale        float64
 	transform    int64
+}
+
+// PortalSource is the active desktop-portal capture source the compositor
+// reported. X and Y are global logical coordinates; SourceWidth and
+// SourceHeight are the physical pixels those logical coordinates map to.
+type PortalSource struct {
+	Monitor      string
+	X            float64
+	Y            float64
+	SourceWidth  float64
+	SourceHeight float64
+	Scale        float64
 }
 
 // resolveCaptureSpace resolves the encoded frame and the logical-to-pixel
@@ -71,15 +83,7 @@ func ResolveCaptureSpace(target, kind, monitorName, resolution string) (*Capture
 		return nil, SourceErrorNoMonitor
 	}
 	if name, ok := strings.CutPrefix(target, "monitor:"); ok {
-		var monitor capture.Monitor
-		found := false
-		for _, candidate := range monitors {
-			if candidate.Name == name {
-				monitor = candidate
-				found = true
-				break
-			}
-		}
+		monitor, found := findMonitor(monitors, name)
 		if !found {
 			return nil, SourceErrorNoMonitor
 		}
@@ -91,8 +95,33 @@ func ResolveCaptureSpace(target, kind, monitorName, resolution string) (*Capture
 			kind:         kind,
 			target:       target,
 			monitor:      name,
-			x:            monitor.X,
-			y:            monitor.Y,
+			x:            float64(monitor.X),
+			y:            float64(monitor.Y),
+			sourceWidth:  sourceWidth,
+			sourceHeight: sourceHeight,
+			scale:        positiveScale(monitor.Scale),
+			transform:    monitor.Transform,
+		}).WithResolution(resolution)
+		return &space, ""
+	}
+	if target == "portal" {
+		if monitorName == "" {
+			return nil, SourceErrorUnsupportedTarget
+		}
+		monitor, found := findMonitor(monitors, monitorName)
+		if !found {
+			return nil, SourceErrorNoMonitor
+		}
+		sourceWidth, sourceHeight := monitorPixelsF(monitor)
+		if sourceWidth <= 0 || sourceHeight <= 0 {
+			return nil, SourceErrorNoMonitor
+		}
+		space := (&CaptureSpace{
+			kind:         kind,
+			target:       target,
+			monitor:      monitorName,
+			x:            float64(monitor.X),
+			y:            float64(monitor.Y),
 			sourceWidth:  sourceWidth,
 			sourceHeight: sourceHeight,
 			scale:        positiveScale(monitor.Scale),
@@ -134,14 +163,46 @@ func ResolveCaptureSpace(target, kind, monitorName, resolution string) (*Capture
 		kind:         kind,
 		target:       target,
 		monitor:      monitor,
-		x:            x,
-		y:            y,
+		x:            float64(x),
+		y:            float64(y),
 		sourceWidth:  sourceWidth,
 		sourceHeight: sourceHeight,
 		scale:        scale,
 		transform:    transform,
 	}).WithResolution(resolution)
 	return &space, ""
+}
+
+// ResolvePortalCaptureSpace maps the source a desktop-portal take actually
+// selected. Portal sources can be windows or scaled outputs, so the compositor
+// reports their rectangle rather than the target string carrying it.
+func ResolvePortalCaptureSpace(source PortalSource, resolution string) (*CaptureSpace, SourceError) {
+	if source.SourceWidth <= 0 || source.SourceHeight <= 0 || source.Scale <= 0 ||
+		!platform.Finite(source.X) || !platform.Finite(source.Y) ||
+		!platform.Finite(source.SourceWidth) || !platform.Finite(source.SourceHeight) ||
+		!platform.Finite(source.Scale) {
+		return nil, SourceErrorUnsupportedTarget
+	}
+	space := (&CaptureSpace{
+		kind:         "portal",
+		target:       "portal",
+		monitor:      source.Monitor,
+		x:            source.X,
+		y:            source.Y,
+		sourceWidth:  source.SourceWidth,
+		sourceHeight: source.SourceHeight,
+		scale:        source.Scale,
+	}).WithResolution(resolution)
+	return &space, ""
+}
+
+func findMonitor(monitors []capture.Monitor, name string) (capture.Monitor, bool) {
+	for _, candidate := range monitors {
+		if candidate.Name == name {
+			return candidate, true
+		}
+	}
+	return capture.Monitor{}, false
 }
 
 // WithResolution returns a copy of the space whose encoded frame has the
@@ -463,10 +524,11 @@ func startValue(space *CaptureSpace, fps int64, source string, code SourceError,
 	}
 	width, height := uint32(0), uint32(0)
 	kind, target, monitor := "", "", ""
-	x, y, scale, transform := int64(0), int64(0), 1.0, int64(0)
+	x, y, sourceWidth, sourceHeight, scale, transform := 0.0, 0.0, 0.0, 0.0, 1.0, int64(0)
 	if space != nil {
 		kind, target, monitor = space.kind, space.target, space.monitor
 		x, y = space.x, space.y
+		sourceWidth, sourceHeight = space.sourceWidth, space.sourceHeight
 		width, height = space.width, space.height
 		scale, transform = space.scale, space.transform
 	}
@@ -480,15 +542,17 @@ func startValue(space *CaptureSpace, fps int64, source string, code SourceError,
 		"source": source,
 		"error":  errValue,
 		"capture": map[string]any{
-			"kind":      kind,
-			"target":    target,
-			"monitor":   monitor,
-			"x":         x,
-			"y":         y,
-			"width":     width,
-			"height":    height,
-			"scale":     scale,
-			"transform": transform,
+			"kind":          kind,
+			"target":        target,
+			"monitor":       monitor,
+			"x":             x,
+			"y":             y,
+			"source_width":  sourceWidth,
+			"source_height": sourceHeight,
+			"width":         width,
+			"height":        height,
+			"scale":         scale,
+			"transform":     transform,
 		},
 	}
 }

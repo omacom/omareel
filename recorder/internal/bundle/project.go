@@ -68,6 +68,9 @@ func traceSamples(spec Spec) []zoomSample {
 	}
 	defer file.Close()
 	region := logicalRegion(spec.Capture)
+	if region[2] <= 0 || region[3] <= 0 {
+		return nil
+	}
 	var samples []zoomSample
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
@@ -144,8 +147,13 @@ func telemetryZoomSamples(path string, pauses []PauseSpan) []zoomSample {
 	return samples
 }
 
-// logicalRegion is the recorded area in compositor coordinates.
+// logicalRegion is the recorded area in compositor coordinates. A portal
+// source without its real rectangle must not reuse encoded pixels as logical
+// dimensions: global pointer coordinates would land on the wrong content.
 func logicalRegion(capture Capture) [4]float64 {
+	if capture.Mode == "portal" && !capture.GeometryKnown {
+		return [4]float64{}
+	}
 	width := capture.Width
 	height := capture.Height
 	if width <= 0 && capture.FrameWidth > 0 && capture.Scale > 0 {

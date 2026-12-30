@@ -209,6 +209,33 @@ func TestCaptureSpaceWithResolutionUsesTheBackendFrameSize(t *testing.T) {
 	}
 }
 
+func TestResolvePortalCaptureSpaceMapsAScaledSource(t *testing.T) {
+	space, code := ResolvePortalCaptureSpace(PortalSource{
+		Monitor:      "DP-2",
+		X:            1920,
+		Y:            100,
+		SourceWidth:  3840,
+		SourceHeight: 2160,
+		Scale:        2,
+	}, "1920x1080")
+	if code != "" {
+		t.Fatalf("resolve portal = %s", code.Code())
+	}
+	if space.kind != "portal" || space.target != "portal" || space.monitor != "DP-2" ||
+		space.width != 1920 || space.height != 1080 || space.scale != 2 {
+		t.Fatalf("portal space = %+v", space)
+	}
+	if x, y := space.toCapture(2880, 640); x != 960 || y != 540 {
+		t.Errorf("portal centre = (%v, %v), want (960, 540)", x, y)
+	}
+	if x, y := space.toCapture(3840, 1180); x != 1920 || y != 1080 {
+		t.Errorf("portal right/bottom = (%v, %v), want (1920, 1080)", x, y)
+	}
+	if _, code := ResolvePortalCaptureSpace(PortalSource{SourceWidth: 100, SourceHeight: 100, Scale: 0}, ""); code != SourceErrorUnsupportedTarget {
+		t.Errorf("invalid portal scale = %q, want unsupported-target", code.Code())
+	}
+}
+
 func TestTelemetryLinesMatchTheContract(t *testing.T) {
 	space := testMonitorSpace()
 	start := startValue(&space, 60, "evdev", "", 123456789)
@@ -223,6 +250,7 @@ func TestTelemetryLinesMatchTheContract(t *testing.T) {
 	}
 	capture, ok := start["capture"].(map[string]any)
 	if !ok || capture["kind"] != "monitor" || capture["target"] != "monitor:DP-1" ||
+		capture["source_width"] != 2560.0 || capture["source_height"] != 1440.0 ||
 		capture["width"] != uint32(2560) || capture["height"] != uint32(1440) ||
 		capture["scale"] != 1.5 || capture["transform"] != int64(0) {
 		t.Errorf("start capture = %#v", start["capture"])

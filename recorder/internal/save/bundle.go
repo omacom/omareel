@@ -61,11 +61,12 @@ func (s *Service) finalizeBundleTake(ctx context.Context, args FinalizeArgs) err
 		// the encoded frame, which may be a resolution override.
 		recorded.X, recorded.Y = float64(x), float64(y)
 		recorded.Width, recorded.Height = float64(width), float64(height)
+		recorded.GeometryKnown = true
 	}
-	if recorded.Width <= 0 && recorded.FrameWidth > 0 {
+	if recorded.Width <= 0 && recorded.FrameWidth > 0 && (recorded.Mode != "portal" || recorded.GeometryKnown) {
 		recorded.Width = float64(recorded.FrameWidth) / recorded.Scale
 	}
-	if recorded.Height <= 0 && recorded.FrameHeight > 0 {
+	if recorded.Height <= 0 && recorded.FrameHeight > 0 && (recorded.Mode != "portal" || recorded.GeometryKnown) {
 		recorded.Height = float64(recorded.FrameHeight) / recorded.Scale
 	}
 	if recorded.Backend == "" {

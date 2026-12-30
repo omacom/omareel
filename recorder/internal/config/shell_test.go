@@ -51,6 +51,28 @@ func TestMigrateShellSettingsImportsOldWidgetSettingsOnce(t *testing.T) {
 	}
 }
 
+func TestMigrateShellSettingsImportsOverMaterializedEmptyDefaults(t *testing.T) {
+	paths := platform.ForTest(t.TempDir())
+	// An earlier engine version wrote every Go default, including empty
+	// outputDir/exportQuality, before the shell widget settings were imported.
+	if err := os.MkdirAll(paths.ConfigDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(paths.Config, []byte(`{"outputDir":"","exportQuality":"","fps":60}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeShellConfig(t, paths, `{"id":"io.github.omacom.reel","outputDir":"/custom/takes","exportQuality":"studio"}`)
+
+	MigrateShellSettings(paths)
+	settings := LoadSettings(paths)
+	if settings.OutputDir != "/custom/takes" || settings.ExportQuality != "studio" {
+		t.Fatalf("imported settings = %q/%q, want /custom/takes/studio", settings.OutputDir, settings.ExportQuality)
+	}
+	if !settings.ShellSettingsMigrated {
+		t.Fatal("shell settings migration marker was not saved")
+	}
+}
+
 func TestMigrateShellSettingsKeepsNonEmptyEngineValues(t *testing.T) {
 	paths := platform.ForTest(t.TempDir())
 	settings := DefaultSettings()

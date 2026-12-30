@@ -44,18 +44,21 @@ const FormatVersion = 1
 
 // Capture describes what the encoder recorded.
 type Capture struct {
-	Mode        string
-	Monitor     string
-	Target      string
-	X           float64
-	Y           float64
-	Width       float64
-	Height      float64
-	Scale       float64
-	FrameWidth  int
-	FrameHeight int
-	FPS         int64
-	Backend     string
+	Mode    string
+	Monitor string
+	Target  string
+	X       float64
+	Y       float64
+	Width   float64
+	Height  float64
+	Scale   float64
+	// GeometryKnown says the source rectangle was recovered from the target
+	// or telemetry, rather than guessed from the encoded frame dimensions.
+	GeometryKnown bool
+	FrameWidth    int
+	FrameHeight   int
+	FPS           int64
+	Backend       string
 	// Quality, Resolution, and ExportQuality are the output choices frozen
 	// with the take. The editor starts its project from them.
 	Quality       string

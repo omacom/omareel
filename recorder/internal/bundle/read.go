@@ -35,8 +35,8 @@ func ReadCapture(telemetryPath string) Capture {
 			Mode:        source.Kind,
 			Monitor:     source.Monitor,
 			Target:      source.Target,
-			X:           float64(source.X),
-			Y:           float64(source.Y),
+			X:           source.X,
+			Y:           source.Y,
 			Scale:       source.Scale,
 			FrameWidth:  int(source.Width),
 			FrameHeight: int(source.Height),
@@ -48,9 +48,15 @@ func ReadCapture(telemetryPath string) Capture {
 		if width, height, x, y, ok := parseRegion(source.Target); ok {
 			result.X, result.Y = x, y
 			result.Width, result.Height = width, height
+			result.GeometryKnown = true
+		} else if source.SourceWidth > 0 && source.SourceHeight > 0 && result.Scale > 0 {
+			result.Width = source.SourceWidth / result.Scale
+			result.Height = source.SourceHeight / result.Scale
+			result.GeometryKnown = true
 		} else if result.FrameWidth > 0 && result.FrameHeight > 0 {
 			result.Width = float64(result.FrameWidth) / result.Scale
 			result.Height = float64(result.FrameHeight) / result.Scale
+			result.GeometryKnown = true
 		}
 		return result
 	}
