@@ -236,19 +236,6 @@ func hasRecordingBackend(backends []encBackend, wanted encBackend) bool {
 	return false
 }
 
-// preferBackend moves one capture backend to the front while keeping the
-// others as fallbacks.
-func preferBackend(backends []encBackend, first encBackend) []encBackend {
-	ordered := make([]encBackend, 0, len(backends))
-	ordered = append(ordered, first)
-	for _, backend := range backends {
-		if backend != first {
-			ordered = append(ordered, backend)
-		}
-	}
-	return ordered
-}
-
 func (s *Service) requireTools() ([]encBackend, error) {
 	backends := recorderBackends()
 	if len(backends) == 0 {

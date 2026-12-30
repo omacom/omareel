@@ -141,7 +141,9 @@ target, Reel opens the picker, and an output that
 falls back to `portal`: the system dialog chooses the source, and an area take
 records the whole output. This is the path for a headless Hyprland output
 created with `hyprctl output create headless`. `--target portal` selects it
-explicitly, which is also useful in scripts.
+explicitly, which is also useful in scripts. When Hyprland has a focused
+monitor, `--target portal` saves the chosen source under that monitor's token
+so later monitor takes can use manual zoom.
 
 Examples:
 
@@ -220,7 +222,9 @@ small share export never lowers what the next take captures. The export dialog
 offers the full standard sizes and frame rates, including upscaling when chosen.
 
 The old `~/.config/reel/settings.json`, `~/.config/omareel/settings.json`, and
-`~/.config/omarecord/settings.json` are migration sources only. The recorder
+`~/.config/omarecord/settings.json` are migration sources only. The old panel
+widget's `outputDir` and `exportQuality` in Omarchy's `shell.json` are imported
+into `reel.json` once; later clears in `reel.json` stay cleared. The recorder
 fills capture settings from the omareel/omarecord files while `reel.json` lacks
 them, and the editor reads `outputDir` from them when `reel.json` has no value;
 new saves write `reel.json` alone. The old `~/Videos/omareel` and
@@ -509,7 +513,7 @@ render them and never replaces `screen.mp4`.
 | `$XDG_RUNTIME_DIR/reel/session.telemetry.jsonl` | Pointer telemetry for the active bundle |
 | `$XDG_RUNTIME_DIR/reel/session.keys.jsonl` | Shortcut-only keyboard log for the active bundle |
 | `$XDG_RUNTIME_DIR/reel/session.zoom.jsonl` | Live manual-zoom samples for the active bundle |
-| `$XDG_STATE_HOME/omarchy/reel/portal-<monitor>.token` | Portal output-selection token for that monitor's manual-zoom takes (`portal.token` is used by an explicit portal target) |
+| `$XDG_STATE_HOME/omarchy/reel/portal-<monitor>.token` | Portal output-selection token for that monitor's manual-zoom takes (`portal.token` is used by `--target portal`) |
 | `$XDG_RUNTIME_DIR/reel/camera.pid` | Camera track encoder pid while a bundle records |
 | `$XDG_RUNTIME_DIR/reel/webcam-preview.json` | Live webcam preview stream URL (with its per-preview access token), placement, and bubble style while a webcam take records |
 | `$XDG_RUNTIME_DIR/reel/zoom-factor` | Live manual zoom factor mirrored for telemetry |
@@ -635,9 +639,11 @@ monitor already has a saved portal source in
 system screen-share picker on its own: without a saved source the monitor
 records directly through KMS and manual zoom is off for that take. An older
 shared `portal.token` does not record which output it selected, so monitor
-takes do not reuse it. To choose a portal source deliberately, run
-`reel start --target portal`, or use it for a headless output as described
-under troubleshooting. Manual zoom on a window or area take records at 1×. Pausing or stopping
+takes do not reuse it. To choose a portal source for a monitor deliberately,
+focus that monitor and run `reel start --target portal` once; the selected
+source is then stored under that monitor's token and later monitor takes use
+portal capture for manual zoom without opening the picker. With no focused
+monitor, `--target portal` uses the shared token, as for a headless output. Manual zoom on a window or area take records at 1×. Pausing or stopping
 resets the view to 1×. The recorder writes each live interval into the bundle's
 `project.json`; the editor applies them and draws the synthetic cursor for the
 whole take. During an applied manual zoom it follows the recorded pointer

@@ -86,6 +86,21 @@ func TestMonitorManualZoomDoesNotOpenThePortalPickerWithoutASavedSource(t *testi
 	}
 }
 
+func TestWebcamLivePreviewKeepsGPUWhenBothRecordersAreInstalled(t *testing.T) {
+	if directWebcamPreview([]encBackend{backendGPU, backendWF}) {
+		t.Fatal("webcam preview switched a GPU-capable take to the CPU fallback")
+	}
+	if directWebcamPreview([]encBackend{backendGPU}) {
+		t.Fatal("webcam preview was enabled for a GPU-only take")
+	}
+	if !directWebcamPreview([]encBackend{backendWF}) {
+		t.Fatal("webcam preview was disabled when only the CPU fallback is available")
+	}
+	if directWebcamPreview(nil) {
+		t.Fatal("webcam preview was enabled with no recorder")
+	}
+}
+
 func TestLegacyPortalTokenIsNotMigratedToAMonitor(t *testing.T) {
 	root := t.TempDir()
 	paths := platform.ForTest(root)

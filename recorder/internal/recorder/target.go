@@ -353,7 +353,8 @@ func (s *Service) ResolveTarget(raw string) (capture.Choice, error) {
 		return capture.Choice{}, errors.New("That capture target could not be read. Use focused, portal, monitor:NAME, or region:WxH+X+Y.")
 	}
 	if normalized == "portal" {
-		return portalChoice("", ""), nil
+		monitor, _ := capture.FocusedMonitor()
+		return portalChoice(monitor, ""), nil
 	}
 	if name, ok := strings.CutPrefix(normalized, "monitor:"); ok {
 		return monitorChoice(name)

@@ -161,11 +161,14 @@ func (s *Service) runTake(ctx context.Context, settings *config.Settings, choice
 			s.logf("webcam: live preview needs the Reel capture plugin; recording the camera track without an on-screen preview")
 		} else if portalCapture || target == "portal" {
 			livePreview = true
-		} else if hasRecordingBackend(backends, backendWF) {
+		} else if directWebcamPreview(backends) {
+			// The CPU recorder's screencopy path keeps the live preview out of
+			// the capture. Only choose it when the GPU recorder is absent; with
+			// both installed, keep the GPU recorder for pause and resolution
+			// cap and record the camera track without a live preview.
 			livePreview = true
-			backends = preferBackend(backends, backendWF)
 		} else {
-			s.logf("webcam: live preview needs wf-recorder for a direct capture; recording the camera track without an on-screen preview")
+			s.logf("webcam: direct GPU capture has no live preview; recording the camera track without it")
 		}
 	}
 	bundleDir, err := uniqueBundle(settings.RecordingsDir(), settings.FilenamePrefix)
@@ -707,6 +710,15 @@ func portalCaptureForMonitor(target string, settings *config.Settings, portalTok
 	}
 	info, err := os.Stat(portalToken)
 	return err == nil && info.Mode().IsRegular() && info.Size() > 0
+}
+
+// directWebcamPreview reports whether the available recorder is only the CPU
+// fallback, whose screencopy path can show the live webcam preview without
+// baking it into the capture. When the GPU recorder is available, keep it for
+// pause and the configured resolution cap instead of switching to the CPU
+// fallback just for the preview.
+func directWebcamPreview(backends []encBackend) bool {
+	return !hasRecordingBackend(backends, backendGPU) && hasRecordingBackend(backends, backendWF)
 }
 
 // telemetryResolution is the encoded frame size telemetry maps pointer

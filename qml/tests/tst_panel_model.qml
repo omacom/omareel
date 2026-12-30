@@ -99,25 +99,6 @@ TestCase {
     compare(patch.exportQuality, "studio")
   }
 
-  function test_settingsBootstrapKeepsOldShellValuesOnlyWhenEngineIsEmpty() {
-    compare(Model.settingsBootstrap(
-      { id: "reel", outputDir: "/custom/takes", exportQuality: "studio" },
-      { outputDir: "", exportQuality: "" }
-    ), { outputDir: "/custom/takes", exportQuality: "studio" })
-    compare(Model.settingsBootstrap(
-      { id: "reel", outputDir: "/old", exportQuality: "social" },
-      { outputDir: "/new", exportQuality: "studio" }
-    ), null)
-    compare(Model.settingsBootstrap(
-      { id: "reel", outputDir: "/old", exportQuality: "" },
-      { outputDir: "", exportQuality: "studio" }
-    ), { outputDir: "/old" })
-    compare(Model.settingsBootstrap(
-      { id: "reel", outputDir: "", exportQuality: "" },
-      { outputDir: "", exportQuality: "" }
-    ), null)
-  }
-
   function test_truthyReadsStoredSwitchValues() {
     compare(Model.truthy(true), true)
     compare(Model.truthy(false), false)

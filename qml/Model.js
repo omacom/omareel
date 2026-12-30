@@ -345,27 +345,6 @@ function settingsPatch(previous, next) {
   return changed ? patch : null
 }
 
-// Shell settings that predate reel.json owning these keys. On the first engine
-// read, keep a non-empty shell value when reel.json has no value for it and
-// return the patch to persist. A non-empty engine value always wins, so an
-// editor or CLI change is never overwritten by a stale shell entry.
-function settingsBootstrap(shell, engine) {
-  var saved = object(shell)
-  var stored = object(engine)
-  var keys = ["outputDir", "exportQuality"]
-  var patch = {}
-  var changed = false
-  for (var i = 0; i < keys.length; i++) {
-    var key = keys[i]
-    var fromShell = saved[key] === undefined || saved[key] === null ? "" : String(saved[key])
-    var fromEngine = stored[key] === undefined || stored[key] === null ? "" : String(stored[key])
-    if (fromShell === "" || fromEngine !== "") continue
-    patch[key] = saved[key]
-    changed = true
-  }
-  return changed ? patch : null
-}
-
 // History rows in display order: one row per top-level take. Rendered outputs
 // remain attached to their bundle in `renders` instead of becoming rows of
 // their own. Pending trash hides the top-level row and optimistic renames apply

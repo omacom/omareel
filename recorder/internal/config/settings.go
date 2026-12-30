@@ -43,18 +43,21 @@ type Settings struct {
 	Countdown        int64   `json:"countdown"`
 	FPS              int64   `json:"fps"`
 	DefaultsVersion  int     `json:"defaultsVersion,omitempty"`
-	Quality          string  `json:"quality"`
-	ExportQuality    string  `json:"exportQuality"`
-	Codec            string  `json:"codec"`
-	Resolution       string  `json:"resolution"`
-	OutputDir        string  `json:"outputDir"`
-	FilenamePrefix   string  `json:"filenamePrefix"`
-	Notifications    bool    `json:"notifications"`
-	ManualZoom       bool    `json:"manualZoom"`
-	ZoomMax          float64 `json:"zoomMax"`
-	FollowPointer    bool    `json:"zoomFollow"`
-	PanStep          int64   `json:"panStep"`
-	ShowShortcuts    bool    `json:"showShortcuts"`
+	// ShellSettingsMigrated records the one-time import of the old panel widget
+	// settings from Omarchy's shell.json into reel.json.
+	ShellSettingsMigrated bool    `json:"shellSettingsMigrated,omitempty"`
+	Quality               string  `json:"quality"`
+	ExportQuality         string  `json:"exportQuality"`
+	Codec                 string  `json:"codec"`
+	Resolution            string  `json:"resolution"`
+	OutputDir             string  `json:"outputDir"`
+	FilenamePrefix        string  `json:"filenamePrefix"`
+	Notifications         bool    `json:"notifications"`
+	ManualZoom            bool    `json:"manualZoom"`
+	ZoomMax               float64 `json:"zoomMax"`
+	FollowPointer         bool    `json:"zoomFollow"`
+	PanStep               int64   `json:"panStep"`
+	ShowShortcuts         bool    `json:"showShortcuts"`
 
 	// The editor's cursor and keystroke defaults. The editor applies them to a
 	// new project and writes back the values the user changes while editing.
@@ -477,6 +480,7 @@ const (
 // the keys whose JSON type a shell or hand edit may spell as text.
 var settingsKinds = map[string]scalarKind{
 	"desktopAudio":                 kindBool,
+	"shellSettingsMigrated":        kindBool,
 	"microphoneAudio":              kindBool,
 	"cursor":                       kindBool,
 	"notifications":                kindBool,

@@ -10,6 +10,7 @@ import (
 	"syscall"
 
 	"github.com/omacom/reel/internal/cli"
+	"github.com/omacom/reel/internal/config"
 	"github.com/omacom/reel/internal/doctor"
 	"github.com/omacom/reel/internal/history"
 	"github.com/omacom/reel/internal/migrate"
@@ -50,6 +51,7 @@ func main() {
 func run(ctx context.Context) error {
 	paths := platform.Discover()
 	platform.Prepare(paths)
+	config.MigrateShellSettings(paths)
 	migrate.OutputFolder(paths)
 	migrate.HiddenTakes(paths)
 
