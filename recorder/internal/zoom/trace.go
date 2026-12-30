@@ -10,32 +10,58 @@ import (
 	"github.com/omacom/reel/internal/platform"
 )
 
+// TraceRegion is the compositor rectangle a portal source covered at one
+// sample, in global logical coordinates.
+type TraceRegion struct {
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
+// TraceRegionFunc reports the source rectangle when it can move during a take.
+type TraceRegionFunc func() (TraceRegion, bool)
+
 // TraceSample is one live zoom position on the monotonic clock. X and Y are
 // compositor coordinates, the same space Hyprland reports the pointer in.
+// Source records the rectangle when the source can move, such as a portal
+// window, so save time maps each sample against where it actually was.
 type TraceSample struct {
-	TUS  int64   `json:"t_us"`
-	Zoom float64 `json:"zoom"`
-	X    float64 `json:"x"`
-	Y    float64 `json:"y"`
+	TUS    int64        `json:"t_us"`
+	Zoom   float64      `json:"zoom"`
+	X      float64      `json:"x"`
+	Y      float64      `json:"y"`
+	Source *TraceRegion `json:"source,omitempty"`
 }
 
 // Trace records the live manual zoom while a take runs, independently of the
 // pointer telemetry device. The recorder copies it into the bundle so the
 // editor can see the manual zoom intervals even when evdev was unavailable.
 type Trace struct {
-	paths platform.Paths
-	stop  chan struct{}
-	done  chan struct{}
-	once  sync.Once
+	paths  platform.Paths
+	region TraceRegionFunc
+	stop   chan struct{}
+	done   chan struct{}
+	once   sync.Once
 }
 
 // StartTrace begins sampling the compositor zoom at 30 Hz. It is best-effort:
 // a failed trace never fails a take.
 func StartTrace(paths platform.Paths) *Trace {
+	return startTrace(paths, nil)
+}
+
+// StartTraceWithRegion records the moving source rectangle beside each sample.
+func StartTraceWithRegion(paths platform.Paths, region TraceRegionFunc) *Trace {
+	return startTrace(paths, region)
+}
+
+func startTrace(paths platform.Paths, region TraceRegionFunc) *Trace {
 	trace := &Trace{
-		paths: paths,
-		stop:  make(chan struct{}),
-		done:  make(chan struct{}),
+		paths:  paths,
+		region: region,
+		stop:   make(chan struct{}),
+		done:   make(chan struct{}),
 	}
 	go trace.run()
 	return trace
@@ -93,7 +119,19 @@ func (t *Trace) run() {
 				x, y = cx, cy
 			}
 		}
-		return TraceSample{TUS: platform.MonotonicUS(), Zoom: zoom, X: x, Y: y}
+		var source *TraceRegion
+		if t.region != nil {
+			if region, ok := t.region(); ok && platform.Finite(region.X) && platform.Finite(region.Y) &&
+				platform.Finite(region.Width) && platform.Finite(region.Height) &&
+				region.Width > 0 && region.Height > 0 {
+				copy := region
+				source = &copy
+			} else if writer.last.Source != nil {
+				copy := *writer.last.Source
+				source = &copy
+			}
+		}
+		return TraceSample{TUS: platform.MonotonicUS(), Zoom: zoom, X: x, Y: y, Source: source}
 	}
 
 	initial := sample(true)

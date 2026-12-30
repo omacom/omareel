@@ -1,6 +1,13 @@
 package process
 
-import "testing"
+import (
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
 
 func TestParseScreenCapturesKeepsValidSessions(t *testing.T) {
 	raw := `{"version":1,"sessions":[
@@ -29,6 +36,42 @@ func TestParseScreenCapturesKeepsValidSessions(t *testing.T) {
 		if _, ok := parseScreenCaptures(invalid); ok {
 			t.Errorf("invalid reply %q was accepted", invalid)
 		}
+	}
+}
+
+func TestScreenCapturesUsesTheCompositorSocket(t *testing.T) {
+	runtime := t.TempDir()
+	signature := "test-instance"
+	socket := filepath.Join(runtime, "hypr", signature, ".socket.sock")
+	if err := os.MkdirAll(filepath.Dir(socket), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	t.Setenv("XDG_RUNTIME_DIR", runtime)
+	t.Setenv("HYPRLAND_INSTANCE_SIGNATURE", signature)
+	commands := make(chan string, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		buffer := make([]byte, 128)
+		_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+		n, _ := conn.Read(buffer)
+		commands <- string(buffer[:n])
+		_, _ = io.WriteString(conn, `{"version":1,"sessions":[{"id":"0x20","kind":"window","monitor":"DP-1","x":2220,"y":100,"source_width":1000,"source_height":600,"scale":1}]}`)
+	}()
+	sessions, ok := ScreenCaptures()
+	if !ok || len(sessions) != 1 || sessions[0].ID != "0x20" || sessions[0].X != 2220 {
+		t.Fatalf("socket captures = %+v, %t", sessions, ok)
+	}
+	if got := <-commands; got != "reel-exclude capture" {
+		t.Errorf("socket command = %q", got)
 	}
 }
 

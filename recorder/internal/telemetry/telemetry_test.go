@@ -204,8 +204,35 @@ func TestCaptureSpaceWithResolutionUsesTheBackendFrameSize(t *testing.T) {
 		t.Fatalf("native region centre = (%v, %v), want (600, 450)", x, y)
 	}
 	cappedRegion := region.WithResolution("1920x1080")
-	if x, y := cappedRegion.toCapture(500, 350); x != 960 || y != 540 {
-		t.Fatalf("capped region centre = (%v, %v), want (960, 540)", x, y)
+	if cappedRegion.width != 1440 || cappedRegion.height != 1080 {
+		t.Fatalf("capped 4:3 region frame = %dx%d, want 1440x1080", cappedRegion.width, cappedRegion.height)
+	}
+	if x, y := cappedRegion.toCapture(500, 350); x != 720 || y != 540 {
+		t.Fatalf("capped region centre = (%v, %v), want (720, 540)", x, y)
+	}
+}
+
+func TestCaptureSpaceRefreshTracksAMovingPortalWindow(t *testing.T) {
+	source := PortalSource{
+		Monitor: "DP-1", X: 100, Y: 50,
+		SourceWidth: 800, SourceHeight: 600, Scale: 2,
+	}
+	space, code := ResolvePortalCaptureSpace(source, "1920x1080")
+	if code != "" {
+		t.Fatalf("resolve portal = %s", code.Code())
+	}
+	if space.width != 1440 || space.height != 1080 {
+		t.Fatalf("portal frame = %dx%d, want 1440x1080", space.width, space.height)
+	}
+	space.SetPortalSource(func() (PortalSource, bool) {
+		return source, true
+	})
+	if x, y := space.toCapture(300, 200); x != 720 || y != 540 {
+		t.Fatalf("initial pointer = (%v, %v), want (720, 540)", x, y)
+	}
+	source.X += 200
+	if x, y := space.toCapture(500, 200); x != 720 || y != 540 {
+		t.Fatalf("moved-window pointer = (%v, %v), want (720, 540)", x, y)
 	}
 }
 

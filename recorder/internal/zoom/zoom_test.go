@@ -272,6 +272,25 @@ func TestStartTraceRecordsWhileRunningUntilStopped(t *testing.T) {
 	}
 }
 
+func TestStartTraceWithRegionRecordsTheSource(t *testing.T) {
+	paths := platform.ForTest(t.TempDir())
+	platform.Prepare(paths)
+	t.Setenv("PATH", t.TempDir())
+	zoomWriteMirror(paths, 2.0)
+	trace := StartTraceWithRegion(paths, func() (TraceRegion, bool) {
+		return TraceRegion{X: 1920, Y: 100, Width: 1000, Height: 600}, true
+	})
+	time.Sleep(50 * time.Millisecond)
+	trace.Stop()
+	body, err := os.ReadFile(paths.SessionZoom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), `"source":{"x":1920,"y":100,"width":1000,"height":600}`) {
+		t.Fatalf("trace did not record its moving source: %s", body)
+	}
+}
+
 func fakeZoomHyprctl(t *testing.T, evalReply, actionReply string) string {
 	t.Helper()
 	root := t.TempDir()

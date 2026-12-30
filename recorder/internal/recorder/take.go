@@ -495,9 +495,20 @@ func (s *Service) runTake(ctx context.Context, settings *config.Settings, choice
 		return "", errors.New(message)
 	}
 
+	var portalSource process.ScreenCapture
 	if target == "portal" && space == nil {
-		space = resolvePortalSpace(existingPortalSessions, choice.Monitor)
+		space, portalSource = resolvePortalSpace(existingPortalSessions, choice.Monitor)
 		if space != nil {
+			if portalSource.ID != "" && portalSource.Kind == "window" {
+				id := portalSource.ID
+				space.SetPortalSource(func() (telemetry.PortalSource, bool) {
+					current, ok := process.ScreenCaptureByID(id)
+					if !ok {
+						return telemetry.PortalSource{}, false
+					}
+					return portalTelemetrySource(current), true
+				})
+			}
 			prepared = telemetry.NewPreparedTelemetry(s.paths, space)
 			telemetryReady = prepared != nil && prepared.Available()
 			if !telemetryReady {
@@ -542,14 +553,26 @@ func (s *Service) runTake(ctx context.Context, settings *config.Settings, choice
 			telemetry.RecordUnavailable(s.paths, &placeholder, captureFPS, telemetry.SourceErrorUnsupportedTarget)
 		}
 	}
-	telemetryOn := listener != nil
+	telemetryOn := listener != nil || platform.IsRegularFile(s.paths.SessionTelemetry)
 	if listener != nil && firstFrameOffset >= 0 && platform.Finite(firstFrameOffset) {
 		listener.NoteVideoStart(firstFrameOffset)
 	}
 	keyboard := bundle.StartKeyboard(s.paths, launched.t0ns)
 	// The live zoom trace is independent of the pointer telemetry: a take can
-	// have manual zoom keyframes even when evdev was not readable.
-	zoomTrace := zoompkg.StartTrace(s.paths)
+	// have manual zoom keyframes even when evdev was not readable. A portal
+	// window can move during the take, so record its rectangle beside samples.
+	var zoomRegion zoompkg.TraceRegionFunc
+	if portalSource.ID != "" && portalSource.Kind == "window" {
+		id := portalSource.ID
+		zoomRegion = func() (zoompkg.TraceRegion, bool) {
+			current, ok := process.ScreenCaptureByID(id)
+			if !ok {
+				return zoompkg.TraceRegion{}, false
+			}
+			return portalTraceRegion(current)
+		}
+	}
+	zoomTrace := zoompkg.StartTraceWithRegion(s.paths, zoomRegion)
 	defer zoomTrace.Stop()
 	takeState.StartedUS = int64(launched.t0ns / 1000)
 	if launched.hasFirstFrame && launched.firstFrameUS > 0 {
@@ -724,19 +747,12 @@ func directWebcamPreview(backends []encBackend) bool {
 // resolvePortalSpace reads the portal source the compositor actually opened.
 // The loaded capture plugin reports active screencast sessions; when an older
 // plugin cannot, a known fallback monitor still maps that output.
-func resolvePortalSpace(before []process.ScreenCapture, fallbackMonitor string) *telemetry.CaptureSpace {
+func resolvePortalSpace(before []process.ScreenCapture, fallbackMonitor string) (*telemetry.CaptureSpace, process.ScreenCapture) {
 	for attempt := 0; attempt < 3; attempt++ {
 		if after, ok := process.ScreenCaptures(); ok {
 			if capture, found := process.NewScreenCapture(before, after); found {
-				if space, code := telemetry.ResolvePortalCaptureSpace(telemetry.PortalSource{
-					Monitor:      capture.Monitor,
-					X:            capture.X,
-					Y:            capture.Y,
-					SourceWidth:  capture.SourceWidth,
-					SourceHeight: capture.SourceHeight,
-					Scale:        capture.Scale,
-				}, ""); code == "" {
-					return space
+				if space, code := telemetry.ResolvePortalCaptureSpace(portalTelemetrySource(capture), ""); code == "" {
+					return space, capture
 				}
 			}
 		}
@@ -746,10 +762,34 @@ func resolvePortalSpace(before []process.ScreenCapture, fallbackMonitor string) 
 	}
 	if fallbackMonitor != "" {
 		if space, code := telemetry.ResolveCaptureSpace("portal", "portal", fallbackMonitor, ""); code == "" {
-			return space
+			return space, process.ScreenCapture{}
 		}
 	}
-	return nil
+	return nil, process.ScreenCapture{}
+}
+
+func portalTelemetrySource(capture process.ScreenCapture) telemetry.PortalSource {
+	return telemetry.PortalSource{
+		Monitor:      capture.Monitor,
+		X:            capture.X,
+		Y:            capture.Y,
+		SourceWidth:  capture.SourceWidth,
+		SourceHeight: capture.SourceHeight,
+		Scale:        capture.Scale,
+	}
+}
+
+func portalTraceRegion(capture process.ScreenCapture) (zoompkg.TraceRegion, bool) {
+	if capture.Scale <= 0 || capture.SourceWidth <= 0 || capture.SourceHeight <= 0 {
+		return zoompkg.TraceRegion{}, false
+	}
+	region := zoompkg.TraceRegion{
+		X:      capture.X,
+		Y:      capture.Y,
+		Width:  capture.SourceWidth / capture.Scale,
+		Height: capture.SourceHeight / capture.Scale,
+	}
+	return region, true
 }
 
 func (s *Service) logTelemetryUnavailable(prepared *telemetry.PreparedTelemetry, space *telemetry.CaptureSpace) {

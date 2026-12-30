@@ -61,6 +61,7 @@ type CaptureSpace struct {
 	height       uint32
 	scale        float64
 	transform    int64
+	refresh      func() (PortalSource, bool)
 }
 
 // PortalSource is the active desktop-portal capture source the compositor
@@ -173,14 +174,18 @@ func ResolveCaptureSpace(target, kind, monitorName, resolution string) (*Capture
 	return &space, ""
 }
 
+func validPortalSource(source PortalSource) bool {
+	return source.SourceWidth > 0 && source.SourceHeight > 0 && source.Scale > 0 &&
+		platform.Finite(source.X) && platform.Finite(source.Y) &&
+		platform.Finite(source.SourceWidth) && platform.Finite(source.SourceHeight) &&
+		platform.Finite(source.Scale)
+}
+
 // ResolvePortalCaptureSpace maps the source a desktop-portal take actually
 // selected. Portal sources can be windows or scaled outputs, so the compositor
 // reports their rectangle rather than the target string carrying it.
 func ResolvePortalCaptureSpace(source PortalSource, resolution string) (*CaptureSpace, SourceError) {
-	if source.SourceWidth <= 0 || source.SourceHeight <= 0 || source.Scale <= 0 ||
-		!platform.Finite(source.X) || !platform.Finite(source.Y) ||
-		!platform.Finite(source.SourceWidth) || !platform.Finite(source.SourceHeight) ||
-		!platform.Finite(source.Scale) {
+	if !validPortalSource(source) {
 		return nil, SourceErrorUnsupportedTarget
 	}
 	space := (&CaptureSpace{
@@ -196,6 +201,28 @@ func ResolvePortalCaptureSpace(source PortalSource, resolution string) (*Capture
 	return &space, ""
 }
 
+// SetPortalSource makes later coordinate mappings follow a source that can
+// move, such as a portal-captured window. The encoded frame size stays fixed.
+func (s *CaptureSpace) SetPortalSource(source func() (PortalSource, bool)) {
+	s.refresh = source
+}
+
+func (s *CaptureSpace) refreshSource() {
+	if s.refresh == nil {
+		return
+	}
+	source, ok := s.refresh()
+	if !ok || !validPortalSource(source) {
+		return
+	}
+	s.monitor = source.Monitor
+	s.x = source.X
+	s.y = source.Y
+	s.sourceWidth = source.SourceWidth
+	s.sourceHeight = source.SourceHeight
+	s.scale = source.Scale
+}
+
 func findMonitor(monitors []capture.Monitor, name string) (capture.Monitor, bool) {
 	for _, candidate := range monitors {
 		if candidate.Name == name {
@@ -206,16 +233,40 @@ func findMonitor(monitors []capture.Monitor, name string) (capture.Monitor, bool
 }
 
 // WithResolution returns a copy of the space whose encoded frame has the
-// given resolution, or the native source dimensions when resolution is empty,
-// "0x0", or invalid.
+// given cap, or the native source dimensions when resolution is empty, "0x0",
+// or invalid. gpu-screen-recorder fits the cap while preserving the source
+// aspect ratio, so a 4:3 source capped at 1920x1080 encodes at 1440x1080.
 func (s *CaptureSpace) WithResolution(resolution string) CaptureSpace {
 	result := *s
 	if width, height, ok := parseCaptureResolution(resolution); ok {
-		result.width, result.height = width, height
+		result.width, result.height = fitCaptureResolution(s.sourceWidth, s.sourceHeight, width, height)
 	} else {
 		result.width, result.height = uint32(s.sourceWidth), uint32(s.sourceHeight)
 	}
 	return result
+}
+
+// fitCaptureResolution mirrors gpu-screen-recorder's scale_keep_aspect_ratio,
+// including its integer truncation after each assignment.
+func fitCaptureResolution(fromWidth, fromHeight float64, capWidth, capHeight uint32) (uint32, uint32) {
+	if fromWidth <= 0 || fromHeight <= 0 {
+		return capWidth, capHeight
+	}
+	heightToWidth := fromHeight / fromWidth
+	width := capWidth
+	height := uint32(float64(width) * heightToWidth)
+	if height > capHeight {
+		widthHeight := float64(width) / float64(height)
+		height = capHeight
+		width = uint32(float64(height) * widthHeight)
+	}
+	if width < 1 {
+		width = 1
+	}
+	if height < 1 {
+		height = 1
+	}
+	return width, height
 }
 
 // unsupportedCaptureSpace is a placeholder for a target telemetry cannot map,
@@ -232,11 +283,12 @@ func UnsupportedCaptureSpace(kind, target, monitor string) CaptureSpace {
 // toCapture maps logical compositor coordinates to capture-local pixels. It is
 // not clamped: consumers test the frame bounds themselves.
 func (s *CaptureSpace) toCapture(logicalX, logicalY float64) (float64, float64) {
+	s.refreshSource()
 	if s.sourceWidth <= 0 || s.sourceHeight <= 0 {
 		return 0, 0
 	}
-	localX := (logicalX - float64(s.x)) * s.scale
-	localY := (logicalY - float64(s.y)) * s.scale
+	localX := (logicalX - s.x) * s.scale
+	localY := (logicalY - s.y) * s.scale
 	x := localX * float64(s.width) / s.sourceWidth
 	y := localY * float64(s.height) / s.sourceHeight
 	return roundPx(x), roundPx(y)
@@ -250,11 +302,12 @@ func (s *CaptureSpace) bounds() capture.CaptureBounds {
 // centreLogical is a sane starting point when the compositor cannot report the
 // pointer.
 func (s *CaptureSpace) centreLogical() (float64, float64) {
+	s.refreshSource()
 	scale := s.scale
 	if scale <= 0 {
 		scale = 1
 	}
-	return float64(s.x) + s.sourceWidth/scale/2, float64(s.y) + s.sourceHeight/scale/2
+	return s.x + s.sourceWidth/scale/2, s.y + s.sourceHeight/scale/2
 }
 
 func positiveScale(scale float64) float64 {
@@ -433,6 +486,7 @@ func (p *PreparedTelemetry) Start(space CaptureSpace, fps int64, t0 time.Time, t
 		return nil
 	}
 	writer := &telemetryWriter{file: file, t0: t0, t0ns: t0ns}
+	space.refreshSource()
 	writer.write(startValue(&space, fps, "evdev", "", t0ns))
 
 	devices := p.devices

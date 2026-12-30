@@ -58,10 +58,12 @@ pub fn output_dir() -> String {
 }
 
 /// Clears a stored legacy recordings folder so the editor follows the default folder again.
-/// Only `outputDir` changes; every other key in `reel.json` is preserved.
+/// The shell-settings marker keeps an older widget entry from restoring that folder later;
+/// every other key in `reel.json` is preserved.
 pub fn clear_output_dir() -> Result<(), String> {
     crate::settings_file::update(|root| {
         root.insert("outputDir", Value::from(""));
+        root.insert("shellSettingsMigrated", Value::from(true));
     })
 }
 

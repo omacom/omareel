@@ -2,7 +2,10 @@ package process
 
 import (
 	"encoding/json"
+	"io"
+	"net"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/omacom/reel/internal/platform"
@@ -51,11 +54,59 @@ func ScreenCaptures() ([]ScreenCapture, bool) {
 	if os.Getenv("HYPRLAND_INSTANCE_SIGNATURE") == "" {
 		return nil, false
 	}
+	// Pointer telemetry refreshes a moving window's rectangle at event rate.
+	// Ask the compositor's command socket directly instead of spawning
+	// hyprctl for each sample.
+	if output, ok := hyprlandCommand("reel-exclude capture", 100*time.Millisecond); ok {
+		if captures, ok := parseScreenCaptures(output); ok {
+			return captures, true
+		}
+	}
 	output, err := platform.RunStdoutWithin(300*time.Millisecond, "hyprctl", "reel-exclude", "capture")
 	if err != nil {
 		return nil, false
 	}
 	return parseScreenCaptures(output)
+}
+
+// ScreenCaptureByID reads one active source's current rectangle.
+func ScreenCaptureByID(id string) (ScreenCapture, bool) {
+	if id == "" {
+		return ScreenCapture{}, false
+	}
+	captures, ok := ScreenCaptures()
+	if !ok {
+		return ScreenCapture{}, false
+	}
+	for _, capture := range captures {
+		if capture.ID == id {
+			return capture, true
+		}
+	}
+	return ScreenCapture{}, false
+}
+
+func hyprlandCommand(command string, timeout time.Duration) (string, bool) {
+	runtimeDir := os.Getenv("XDG_RUNTIME_DIR")
+	signature := os.Getenv("HYPRLAND_INSTANCE_SIGNATURE")
+	if runtimeDir == "" || signature == "" {
+		return "", false
+	}
+	path := filepath.Join(runtimeDir, "hypr", signature, ".socket.sock")
+	conn, err := net.DialTimeout("unix", path, timeout)
+	if err != nil {
+		return "", false
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(timeout))
+	if _, err := conn.Write([]byte(command)); err != nil {
+		return "", false
+	}
+	reply, err := io.ReadAll(conn)
+	if err != nil {
+		return "", false
+	}
+	return string(reply), true
 }
 
 // NewScreenCapture returns the active source that was not in the baseline

@@ -73,6 +73,25 @@ func TestMigrateShellSettingsImportsOverMaterializedEmptyDefaults(t *testing.T) 
 	}
 }
 
+func TestMigrateShellSettingsHonorsAnEditorClear(t *testing.T) {
+	paths := platform.ForTest(t.TempDir())
+	if err := os.MkdirAll(paths.ConfigDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// The standalone editor clears a moved legacy folder and records the
+	// migration marker without touching the shell's stale entry.
+	if err := os.WriteFile(paths.Config, []byte(`{"outputDir":"","shellSettingsMigrated":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeShellConfig(t, paths, `{"id":"io.github.omacom.reel","outputDir":"/old/legacy","exportQuality":"studio"}`)
+
+	MigrateShellSettings(paths)
+	settings := LoadSettings(paths)
+	if settings.OutputDir != "" || settings.ExportQuality != "" {
+		t.Fatalf("stale shell settings came back: %q/%q", settings.OutputDir, settings.ExportQuality)
+	}
+}
+
 func TestMigrateShellSettingsKeepsNonEmptyEngineValues(t *testing.T) {
 	paths := platform.ForTest(t.TempDir())
 	settings := DefaultSettings()

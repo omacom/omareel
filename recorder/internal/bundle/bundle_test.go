@@ -395,6 +395,19 @@ func TestPortalManualZoomUsesTheResolvedSource(t *testing.T) {
 	if len(unknown) != 0 {
 		t.Fatalf("unknown portal geometry produced samples: %+v", unknown)
 	}
+	moving := traceSamples(Spec{
+		Capture: Capture{
+			Mode: "portal", Target: "portal", X: 1920, Y: 100,
+			Width: 1000, Height: 600, Scale: 1, GeometryKnown: true,
+		},
+		Zoom: writeTrace(t, []traceSample{
+			{TUS: 1_000_000, Zoom: 2, X: 2420, Y: 400, Source: &traceSource{X: 1920, Y: 100, Width: 1000, Height: 600}},
+			{TUS: 2_000_000, Zoom: 2, X: 2420, Y: 400, Source: &traceSource{X: 2220, Y: 100, Width: 1000, Height: 600}},
+		}),
+	})
+	if len(moving) != 2 || moving[0].xNorm != 0.5 || moving[1].xNorm != 0.2 {
+		t.Fatalf("moving window trace samples = %+v, want x 0.5 then 0.2", moving)
+	}
 }
 
 func TestCameraSizeFraction(t *testing.T) {

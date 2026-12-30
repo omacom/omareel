@@ -304,6 +304,7 @@ fn a_stored_legacy_output_folder_follows_the_default_again() {
     assert!(!legacy.exists());
     let settings = env.read_settings();
     assert_eq!(settings.value("outputDir").to_string_or("x"), "");
+    assert!(settings.value("shellSettingsMigrated").to_bool(false));
     assert_eq!(settings.value("fps").to_int(0), 30);
     assert_eq!(settings.value("extra").to_string_or("x"), "keep");
 }

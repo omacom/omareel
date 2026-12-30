@@ -33,11 +33,19 @@ type ManualZoomKeyframe struct {
 	Y     float64
 }
 
+type traceSource struct {
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
 type traceSample struct {
-	TUS  int64   `json:"t_us"`
-	Zoom float64 `json:"zoom"`
-	X    float64 `json:"x"`
-	Y    float64 `json:"y"`
+	TUS    int64        `json:"t_us"`
+	Zoom   float64      `json:"zoom"`
+	X      float64      `json:"x"`
+	Y      float64      `json:"y"`
+	Source *traceSource `json:"source,omitempty"`
 }
 
 type zoomSample struct {
@@ -67,10 +75,7 @@ func traceSamples(spec Spec) []zoomSample {
 		return nil
 	}
 	defer file.Close()
-	region := logicalRegion(spec.Capture)
-	if region[2] <= 0 || region[3] <= 0 {
-		return nil
-	}
+	fallbackRegion := logicalRegion(spec.Capture)
 	var samples []zoomSample
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
@@ -84,6 +89,15 @@ func traceSamples(spec Spec) []zoomSample {
 			continue
 		}
 		if entry.TUS <= 0 || !platform.Finite(entry.Zoom) || entry.Zoom < 1 {
+			continue
+		}
+		region := fallbackRegion
+		if entry.Source != nil && entry.Source.Width > 0 && entry.Source.Height > 0 &&
+			platform.Finite(entry.Source.X) && platform.Finite(entry.Source.Y) &&
+			platform.Finite(entry.Source.Width) && platform.Finite(entry.Source.Height) {
+			region = [4]float64{entry.Source.X, entry.Source.Y, entry.Source.Width, entry.Source.Height}
+		}
+		if region[2] <= 0 || region[3] <= 0 {
 			continue
 		}
 		x, y := normalizeLogical(entry.X, entry.Y, region)
