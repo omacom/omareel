@@ -650,11 +650,19 @@ Panel {
   // reel.json without echoing engine refreshes back to disk.
   property var settingsSynced: null
   property bool updatingSettings: false
+  property bool settingsBootstrapped: false
   onSettingsChanged: {
     var after = root.settingsValues(root.settings)
     var before = root.settingsSynced
     root.settingsSynced = after
-    if (root.updatingSettings || before === null) return
+    if (root.updatingSettings) return
+    if (before === null) {
+      // Reconcile shell settings left by an older install with reel.json even
+      // while the panel stays closed, so an IPC or CLI start uses the same
+      // folder and export preset as the shell.
+      root.refreshConfig()
+      return
+    }
     var patch = Model.settingsPatch(before, after)
     if (patch === null) return
     if (patch.outputDir !== undefined) root.configOutputDirty = true
@@ -5542,13 +5550,24 @@ Panel {
       var entry = { id: root.moduleName }
       var source = root.settings || ({})
       for (var k in source) if (k !== "id") entry[k] = source[k]
-      for (var key in parsed) entry[key] = parsed[key]
+      var bootstrap = root.settingsBootstrapped
+        ? null : Model.settingsBootstrap(entry, parsed)
+      for (var key in parsed) {
+        if (bootstrap && bootstrap[key] !== undefined) continue
+        entry[key] = parsed[key]
+      }
       root.updatingSettings = true
       root.settings = entry
       root.settingsSynced = root.settingsValues(entry)
       root.updatingSettings = false
+      root.settingsBootstrapped = true
       if (root.bar && root.bar.shell && typeof root.bar.shell.updateEntryInline === "function")
         root.bar.shell.updateEntryInline(root.moduleName, entry)
+      if (bootstrap !== null) {
+        if (bootstrap.outputDir !== undefined) root.configOutputDirty = true
+        root.configRevision++
+        root.queueConfig(bootstrap)
+      }
     }
   }
 
@@ -5565,6 +5584,8 @@ Panel {
         if (root.service) root.service.refresh()
       }
       root.flushConfig()
+      if (!root.settingsBootstrapped && root.pendingConfig === "" && !configProc.running)
+        Qt.callLater(root.refreshConfig)
     }
   }
 
