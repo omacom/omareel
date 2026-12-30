@@ -56,6 +56,36 @@ func TestCPUFallbackDisablesManualZoomInsteadOfSkipping(t *testing.T) {
 	}
 }
 
+func TestMonitorManualZoomDoesNotOpenThePortalPickerWithoutASavedSource(t *testing.T) {
+	settings := config.DefaultSettings()
+	settings.ManualZoom = true
+	missing := filepath.Join(t.TempDir(), "portal-eDP-1.token")
+	if portalCaptureForMonitor("monitor:eDP-1", &settings, missing) {
+		t.Fatal("manual zoom used portal capture without a saved source")
+	}
+	empty := filepath.Join(t.TempDir(), "portal-eDP-1.token")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if portalCaptureForMonitor("monitor:eDP-1", &settings, empty) {
+		t.Fatal("manual zoom used an empty portal token")
+	}
+	token := filepath.Join(t.TempDir(), "portal-eDP-1.token")
+	if err := os.WriteFile(token, []byte("saved-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !portalCaptureForMonitor("monitor:eDP-1", &settings, token) {
+		t.Fatal("manual zoom did not use the saved portal source")
+	}
+	if portalCaptureForMonitor("region:100x100+0+0", &settings, token) {
+		t.Fatal("a region take used portal capture")
+	}
+	settings.ManualZoom = false
+	if portalCaptureForMonitor("monitor:eDP-1", &settings, token) {
+		t.Fatal("portal capture was used with manual zoom off")
+	}
+}
+
 func TestLegacyPortalTokenIsNotMigratedToAMonitor(t *testing.T) {
 	root := t.TempDir()
 	paths := platform.ForTest(root)

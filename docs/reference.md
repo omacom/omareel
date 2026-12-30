@@ -629,14 +629,15 @@ build it with `scripts/install-capture-plugin` (or `editor/plugin` by hand) into
 plugin the CPU fallback hides the compositor pointer for the whole take. A 0.56
 plugin build keeps the zoom baked into `screen.mp4`; those intervals stay
 read-only in the editor.
-The first manual-zoom take for a monitor opens the system output picker once;
-the chosen output is stored per monitor in
-`$XDG_STATE_HOME/omarchy/reel/portal-<monitor>.token`, and later takes for that
-monitor restore it silently. An older shared `portal.token` does not record
-which output it selected, so monitor takes do not reuse it; after upgrading,
-the first manual-zoom take on each monitor asks in the portal once. Choosing a
-different monitor uses its own token and asks again instead of restoring the
-old monitor. Manual zoom on a window or area take records at 1×. Pausing or stopping
+A monitor take uses the portal capture path for manual zoom only when that
+monitor already has a saved portal source in
+`$XDG_STATE_HOME/omarchy/reel/portal-<monitor>.token`. Reel never opens the
+system screen-share picker on its own: without a saved source the monitor
+records directly through KMS and manual zoom is off for that take. An older
+shared `portal.token` does not record which output it selected, so monitor
+takes do not reuse it. To choose a portal source deliberately, run
+`reel start --target portal`, or use it for a headless output as described
+under troubleshooting. Manual zoom on a window or area take records at 1×. Pausing or stopping
 resets the view to 1×. The recorder writes each live interval into the bundle's
 `project.json`; the editor applies them and draws the synthetic cursor for the
 whole take. During an applied manual zoom it follows the recorded pointer

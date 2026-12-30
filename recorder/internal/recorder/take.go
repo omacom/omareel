@@ -130,15 +130,23 @@ func (s *Service) runTake(ctx context.Context, settings *config.Settings, choice
 		settings.ManualZoom = false
 	}
 	// The compositor's software cursor under zoom is only clean when the
-	// recorder reads the screencopy/mirror path. Monitor takes use gsr's portal
-	// capture for manual zoom; region and window takes stay at 1x. The CPU
-	// fallback has no portal capture path, so do not let manual zoom block it.
-	portalCapture := settings.ManualZoom && strings.HasPrefix(target, "monitor:")
+	// recorder reads the screencopy/mirror path. A monitor take uses gsr's
+	// portal capture for manual zoom only when that monitor already has a saved
+	// portal source; Reel never opens the system screen-share picker on its
+	// own. Region and window takes stay at 1x. The CPU fallback has no portal
+	// capture path, so do not let manual zoom block it.
+	portalToken := s.paths.PortalTokenFor(choice.Monitor)
+	portalCapture := portalCaptureForMonitor(target, settings, portalToken)
 	if !hasRecordingBackend(backends, backendGPU) {
 		s.disableManualZoomForCPUFallback(target, settings, &portalCapture)
 	}
 	if settings.ManualZoom && !portalCapture {
-		s.notify("normal", "Manual zoom needs a monitor take; this take records at 1×.")
+		if strings.HasPrefix(target, "monitor:") {
+			s.logf("zoom: manual zoom is off for this take: no saved portal source for %s", choice.Monitor)
+			s.notify("normal", "Manual zoom is off for this take: no saved screen source for this monitor.")
+		} else {
+			s.notify("normal", "Manual zoom needs a monitor take; this take records at 1×.")
+		}
 		settings.ManualZoom = false
 	}
 	// The live webcam preview is a `reel-` layer surface; the capture plugin
@@ -303,7 +311,6 @@ func (s *Service) runTake(ctx context.Context, settings *config.Settings, choice
 		writeTakeState(s.paths, takeState)
 	}
 
-	portalToken := s.paths.PortalTokenFor(choice.Monitor)
 	var hardwareCursor *process.HardwareCursorState
 	lastError := ""
 	var launched *launchedTake
@@ -688,6 +695,18 @@ func disablePortalZoomForCPU(target string, settings *config.Settings, portalCap
 	*portalCapture = false
 	settings.ManualZoom = false
 	return true
+}
+
+// portalCaptureForMonitor reports whether a monitor take can use the portal
+// capture path for manual zoom without opening the system source picker. That
+// path is only available when a nonempty portal restore token already exists
+// for the monitor; otherwise the take records the monitor directly.
+func portalCaptureForMonitor(target string, settings *config.Settings, portalToken string) bool {
+	if settings == nil || !settings.ManualZoom || !strings.HasPrefix(target, "monitor:") {
+		return false
+	}
+	info, err := os.Stat(portalToken)
+	return err == nil && info.Mode().IsRegular() && info.Size() > 0
 }
 
 // telemetryResolution is the encoded frame size telemetry maps pointer
