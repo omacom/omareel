@@ -17,6 +17,7 @@ type TraceRegion struct {
 	Y      float64 `json:"y"`
 	Width  float64 `json:"width"`
 	Height float64 `json:"height"`
+	Scale  float64 `json:"scale,omitempty"`
 }
 
 // TraceRegionFunc reports the source rectangle when it can move during a take.

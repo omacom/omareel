@@ -3,6 +3,7 @@ package bundle
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -407,6 +408,20 @@ func TestPortalManualZoomUsesTheResolvedSource(t *testing.T) {
 	})
 	if len(moving) != 2 || moving[0].xNorm != 0.5 || moving[1].xNorm != 0.2 {
 		t.Fatalf("moving window trace samples = %+v, want x 0.5 then 0.2", moving)
+	}
+	resized := traceSamples(Spec{
+		Capture: Capture{
+			Mode: "portal", Target: "portal", X: 0, Y: 0,
+			Width: 1440, Height: 1080, Scale: 1,
+			FrameWidth: 1440, FrameHeight: 1080, GeometryKnown: true,
+		},
+		Zoom: writeTrace(t, []traceSample{{
+			TUS: 1_000_000, Zoom: 2, X: 480, Y: 540,
+			Source: &traceSource{X: 240, Y: 0, Width: 960, Height: 1080, Scale: 1},
+		}}),
+	})
+	if len(resized) != 1 || math.Abs(resized[0].xNorm-1.0/3.0) > 1e-6 || resized[0].yNorm != 0.5 {
+		t.Fatalf("centred resize trace samples = %+v, want x 1/3 y 0.5", resized)
 	}
 }
 

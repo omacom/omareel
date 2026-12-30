@@ -263,6 +263,33 @@ func TestResolvePortalCaptureSpaceMapsAScaledSource(t *testing.T) {
 	}
 }
 
+func TestCaptureSpaceCentersAResizedPortalWindow(t *testing.T) {
+	source := PortalSource{
+		Monitor: "DP-1", X: 0, Y: 0,
+		SourceWidth: 1440, SourceHeight: 1080, Scale: 1,
+	}
+	space, code := ResolvePortalCaptureSpace(source, "1920x1080")
+	if code != "" {
+		t.Fatalf("resolve portal = %s", code.Code())
+	}
+	if space.width != 1440 || space.height != 1080 {
+		t.Fatalf("portal frame = %dx%d, want 1440x1080", space.width, space.height)
+	}
+	space.SetPortalSource(func() (PortalSource, bool) {
+		return PortalSource{
+			Monitor: "DP-1", X: 240, Y: 0,
+			SourceWidth: 960, SourceHeight: 1080, Scale: 1,
+		}, true
+	})
+	if x, y := space.toCapture(480, 540); x != 480 || y != 540 {
+		t.Fatalf("centred resize pointer = (%v, %v), want (480, 540)", x, y)
+	}
+	bounds := space.bounds()
+	if bounds.X != 240 || bounds.Y != 0 || bounds.Width != 960 || bounds.Height != 1080 {
+		t.Fatalf("centred resize bounds = %+v, want 240,0 960x1080", bounds)
+	}
+}
+
 func TestTelemetryLinesMatchTheContract(t *testing.T) {
 	space := testMonitorSpace()
 	start := startValue(&space, 60, "evdev", "", 123456789)

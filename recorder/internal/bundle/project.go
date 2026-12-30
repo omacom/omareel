@@ -38,6 +38,7 @@ type traceSource struct {
 	Y      float64 `json:"y"`
 	Width  float64 `json:"width"`
 	Height float64 `json:"height"`
+	Scale  float64 `json:"scale,omitempty"`
 }
 
 type traceSample struct {
@@ -76,6 +77,11 @@ func traceSamples(spec Spec) []zoomSample {
 	}
 	defer file.Close()
 	fallbackRegion := logicalRegion(spec.Capture)
+	fallback := traceSource{
+		X: fallbackRegion[0], Y: fallbackRegion[1],
+		Width: fallbackRegion[2], Height: fallbackRegion[3],
+		Scale: spec.Capture.Scale,
+	}
 	var samples []zoomSample
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
@@ -91,16 +97,16 @@ func traceSamples(spec Spec) []zoomSample {
 		if entry.TUS <= 0 || !platform.Finite(entry.Zoom) || entry.Zoom < 1 {
 			continue
 		}
-		region := fallbackRegion
+		source := fallback
 		if entry.Source != nil && entry.Source.Width > 0 && entry.Source.Height > 0 &&
 			platform.Finite(entry.Source.X) && platform.Finite(entry.Source.Y) &&
 			platform.Finite(entry.Source.Width) && platform.Finite(entry.Source.Height) {
-			region = [4]float64{entry.Source.X, entry.Source.Y, entry.Source.Width, entry.Source.Height}
+			source = *entry.Source
 		}
-		if region[2] <= 0 || region[3] <= 0 {
+		x, y, ok := normalizeCapturePoint(entry.X, entry.Y, source, spec.Capture.FrameWidth, spec.Capture.FrameHeight)
+		if !ok {
 			continue
 		}
-		x, y := normalizeLogical(entry.X, entry.Y, region)
 		t, _ := shiftPauseTime(entry.TUS, spec.Pauses)
 		samples = append(samples, zoomSample{t: t, zoom: entry.Zoom, xNorm: x, yNorm: y})
 	}
@@ -184,6 +190,56 @@ func normalizeLogical(x, y float64, region [4]float64) (float64, float64) {
 		return 0.5, 0.5
 	}
 	return clamp01((x - region[0]) / region[2]), clamp01((y - region[1]) / region[3])
+}
+
+func normalizeCapturePoint(x, y float64, source traceSource, frameWidth, frameHeight int) (float64, float64, bool) {
+	if source.Width <= 0 || source.Height <= 0 ||
+		!platform.Finite(source.X) || !platform.Finite(source.Y) ||
+		!platform.Finite(source.Width) || !platform.Finite(source.Height) ||
+		!platform.Finite(x) || !platform.Finite(y) {
+		return 0, 0, false
+	}
+	scale := source.Scale
+	if !platform.Finite(scale) || scale <= 0 {
+		scale = 1
+	}
+	if frameWidth <= 0 || frameHeight <= 0 {
+		return clamp01((x - source.X) / source.Width), clamp01((y - source.Y) / source.Height), true
+	}
+	// GPU Screen Recorder fits the current source into the fixed frame and
+	// centres it. Use the physical source aspect and size just as it does.
+	physicalWidth := source.Width * scale
+	physicalHeight := source.Height * scale
+	outputWidth, outputHeight := fitTraceResolution(physicalWidth, physicalHeight, frameWidth, frameHeight)
+	targetX := frameWidth/2 - outputWidth/2
+	targetY := frameHeight/2 - outputHeight/2
+	localX := (x - source.X) * scale
+	localY := (y - source.Y) * scale
+	videoX := float64(targetX) + localX*float64(outputWidth)/physicalWidth
+	videoY := float64(targetY) + localY*float64(outputHeight)/physicalHeight
+	return clamp01(videoX / float64(frameWidth)), clamp01(videoY / float64(frameHeight)), true
+}
+
+// fitTraceResolution mirrors gpu-screen-recorder's scale_keep_aspect_ratio,
+// including integer truncation.
+func fitTraceResolution(fromWidth, fromHeight float64, capWidth, capHeight int) (int, int) {
+	if fromWidth <= 0 || fromHeight <= 0 {
+		return capWidth, capHeight
+	}
+	width := capWidth
+	height := int(float64(width) * (fromHeight / fromWidth))
+	if height > capHeight {
+		ratio := float64(width) / float64(height)
+		height = capHeight
+		width = int(float64(height) * ratio)
+	}
+	if width < 1 {
+		width = 1
+	}
+	if height < 1 {
+		height = 1
+	}
+	return width, height
 }
 
 func clamp01(value float64) float64 {

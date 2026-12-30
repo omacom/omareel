@@ -788,6 +788,7 @@ func portalTraceRegion(capture process.ScreenCapture) (zoompkg.TraceRegion, bool
 		Y:      capture.Y,
 		Width:  capture.SourceWidth / capture.Scale,
 		Height: capture.SourceHeight / capture.Scale,
+		Scale:  capture.Scale,
 	}
 	return region, true
 }

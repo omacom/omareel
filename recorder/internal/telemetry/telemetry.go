@@ -287,16 +287,34 @@ func (s *CaptureSpace) toCapture(logicalX, logicalY float64) (float64, float64) 
 	if s.sourceWidth <= 0 || s.sourceHeight <= 0 {
 		return 0, 0
 	}
+	// gpu-screen-recorder fits the current source into the fixed video frame
+	// and centres it, so a resized portal window is letterboxed rather than
+	// stretched across the full frame.
+	outputWidth, outputHeight := fitCaptureResolution(s.sourceWidth, s.sourceHeight, s.width, s.height)
+	targetX, targetY := captureTargetPosition(s.width, s.height, outputWidth, outputHeight)
 	localX := (logicalX - s.x) * s.scale
 	localY := (logicalY - s.y) * s.scale
-	x := localX * float64(s.width) / s.sourceWidth
-	y := localY * float64(s.height) / s.sourceHeight
+	x := targetX + localX*float64(outputWidth)/s.sourceWidth
+	y := targetY + localY*float64(outputHeight)/s.sourceHeight
 	return roundPx(x), roundPx(y)
 }
 
-// bounds is the encoded frame in capture-local pixels.
+func captureTargetPosition(frameWidth, frameHeight, outputWidth, outputHeight uint32) (float64, float64) {
+	return float64(int(frameWidth)/2 - int(outputWidth)/2),
+		float64(int(frameHeight)/2 - int(outputHeight)/2)
+}
+
+// bounds is the visible source inside the encoded frame, in capture-local
+// pixels. Monitor and region captures fill the frame; a resized portal window
+// is centred inside it.
 func (s *CaptureSpace) bounds() capture.CaptureBounds {
-	return capture.FrameBounds(float64(s.width), float64(s.height))
+	s.refreshSource()
+	if s.sourceWidth <= 0 || s.sourceHeight <= 0 {
+		return capture.FrameBounds(float64(s.width), float64(s.height))
+	}
+	outputWidth, outputHeight := fitCaptureResolution(s.sourceWidth, s.sourceHeight, s.width, s.height)
+	targetX, targetY := captureTargetPosition(s.width, s.height, outputWidth, outputHeight)
+	return capture.NewCaptureBounds(targetX, targetY, float64(outputWidth), float64(outputHeight))
 }
 
 // centreLogical is a sane starting point when the compositor cannot report the
