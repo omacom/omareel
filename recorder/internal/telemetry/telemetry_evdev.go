@@ -111,10 +111,15 @@ type cursorVisibilityTracker struct {
 }
 
 func (v *cursorVisibilityTracker) emit(writer *telemetryWriter) {
-	if !v.clientKnown {
-		return
+	// When the capture plugin cannot report client cursor visibility, assume
+	// the pointer is visible inside the capture and still honor leaving it.
+	visible := true
+	if v.clientKnown {
+		visible = v.clientVisible
 	}
-	visible := v.clientVisible && (!v.insideKnown || v.inside)
+	if v.insideKnown && !v.inside {
+		visible = false
+	}
 	if v.known && v.visible == visible {
 		return
 	}
@@ -255,8 +260,11 @@ func (p *pendingInput) flushMove(
 		logicalX, logicalY := tracker.position()
 		x, y = space.toCapture(logicalX, logicalY)
 	}
-	p.visibility.setInside(writer, space.containsCaptured(x, y))
-	writer.write(moveValue(writer.t(), x, y))
+	inside := space.containsCaptured(x, y)
+	p.visibility.setInside(writer, inside)
+	if inside {
+		writer.write(moveValue(writer.t(), x, y))
+	}
 	return x, y, true
 }
 
@@ -275,8 +283,9 @@ func (p *pendingInput) flushScroll(
 	}
 	p.wheel, p.wheelHi = 0, 0
 	x, y := pointerPosition(tracker, space, sampler, false)
-	p.visibility.setInside(writer, space.containsCaptured(x, y))
-	if !space.containsCaptured(x, y) {
+	inside := space.containsCaptured(x, y)
+	p.visibility.setInside(writer, inside)
+	if !inside {
 		// A wheel event on another monitor is not part of this take.
 		return
 	}
@@ -317,8 +326,11 @@ func runListener(
 	if initialSync {
 		x, y := tracker.position()
 		x, y = space.toCapture(x, y)
-		visibility.setInside(writer, space.containsCaptured(x, y))
-		writer.write(syncValue(writer.t(), x, y, "hyprctl", zoomNow()))
+		inside := space.containsCaptured(x, y)
+		visibility.setInside(writer, inside)
+		if inside {
+			writer.write(syncValue(writer.t(), x, y, "hyprctl", zoomNow()))
+		}
 	}
 
 	nextSync := time.Now()
@@ -389,8 +401,11 @@ func runListener(
 			if x, y, ok := sampler.sample(true); ok {
 				tracker.resync(x, y)
 				x, y = space.toCapture(x, y)
-				visibility.setInside(writer, space.containsCaptured(x, y))
-				writer.write(syncValue(writer.t(), x, y, "hyprctl", zoomNow()))
+				inside := space.containsCaptured(x, y)
+				visibility.setInside(writer, inside)
+				if inside {
+					writer.write(syncValue(writer.t(), x, y, "hyprctl", zoomNow()))
+				}
 			}
 			pollCursorVisibility(cursorHiddenMarker, &visibility, writer)
 			nextSync = time.Now().Add(syncInterval)
@@ -500,11 +515,12 @@ func handleInputEvent(
 		if !sampled {
 			x, y = pointerPosition(tracker, space, sampler, true)
 		}
-		input.visibility.setInside(writer, space.containsCaptured(x, y))
+		inside := space.containsCaptured(x, y)
+		input.visibility.setInside(writer, inside)
 		if state == "down" {
 			// A press outside a window/area take, or on another monitor, must
 			// never become a zoom target inside the recorded frame.
-			if !space.containsCaptured(x, y) {
+			if !inside {
 				return
 			}
 			input.pressed[slot] = true
@@ -562,7 +578,11 @@ func emitTap(
 	// moment to move the cursor onto the tap.
 	time.Sleep(tapSettle)
 	x, y := pointerPosition(tracker, space, sampler, true)
-	visibility.setInside(writer, space.containsCaptured(x, y))
+	inside := space.containsCaptured(x, y)
+	visibility.setInside(writer, inside)
+	if !inside {
+		return
+	}
 	writer.write(buttonValue(clickT, "left", "down", x, y, &factor))
 	writer.write(buttonValue(clickT, "left", "up", x, y, nil))
 }

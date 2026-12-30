@@ -115,6 +115,39 @@ func TestCursorVisibilityHidesOutsideCapture(t *testing.T) {
 	}
 }
 
+func TestOutsidePointerHidesCursorAndLogsNoMove(t *testing.T) {
+	writer, path := newTestTelemetryWriter(t)
+	space := testFlatSpace()
+	tracker := knownTracker(100, 200)
+	cursorX := 2500.0
+	sampler := newPointerSampler(func() (float64, float64, bool) { return cursorX, 700, true }, moveSampleInterval)
+	var visibility cursorVisibilityTracker
+	visibility.setInside(writer, true)
+	input := pendingInput{visibility: &visibility}
+
+	flush := func(x float64) {
+		cursorX = x
+		input.moved = true
+		input.dx = 1
+		input.flushMove(tracker, &space, sampler, writer, true)
+	}
+	flush(2500)
+	flush(3000)
+	flush(2500)
+
+	lines := readTelemetryLines(t, path)
+	if len(lines) != 5 {
+		t.Fatalf("got %d lines, want cursor/move/cursor/cursor/move: %#v", len(lines), lines)
+	}
+	if lines[0]["type"] != "cursor" || lines[0]["visible"] != true ||
+		lines[1]["type"] != "move" || lines[1]["x"] != 2500.0 ||
+		lines[2]["type"] != "cursor" || lines[2]["visible"] != false ||
+		lines[3]["type"] != "cursor" || lines[3]["visible"] != true ||
+		lines[4]["type"] != "move" || lines[4]["x"] != 2500.0 {
+		t.Fatalf("outside pointer lines = %#v", lines)
+	}
+}
+
 func TestRecorderHiddenCursorKeepsSyntheticPointerVisible(t *testing.T) {
 	writer, path := newTestTelemetryWriter(t)
 	marker := filepath.Join(t.TempDir(), "cursor-invisible")
