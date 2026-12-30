@@ -220,7 +220,6 @@ impl MotionTrack {
             let time = cpp::min(track.duration, f64::from(i) / MotionTrack::SAMPLE_RATE);
             let manual_zoom = zoom_timeline::manual_at(&project.zooms, time);
             let keyframed_zoom = zoom_timeline::keyframed_at(&project.zooms, time);
-            let auto_keyframed = zoom_timeline::auto_keyframed_at(&project.zooms, time);
             // Auto zoom follows the pointer exactly for its centre, as the
             // live manual camera does. Only the zoom level eases in and out.
             let auto_zoom = project.zooms.iter().any(|zoom| {
@@ -291,7 +290,7 @@ impl MotionTrack {
                 && project.zooms.iter().any(|z| (time - z.start).abs() <= 0.1 || (time - z.end).abs() <= 0.1);
             if let Some(frame) = keyframed_zoom {
                 if project.zoom_style.instant_animation {
-                    if let Some(cut) = zoom_timeline::auto_keyframed_cut_at(&project.zooms, time) {
+                    if let Some(cut) = zoom_timeline::keyframed_cut_at(&project.zooms, time) {
                         zoom_scale = SpringState::new(cut.scale, 0.0);
                         zoom_x = SpringState::new(cut.center.x, 0.0);
                         zoom_y = SpringState::new(cut.center.y, 0.0);
@@ -300,16 +299,14 @@ impl MotionTrack {
                         zoom_x = SpringState::new(frame.center.x, 0.0);
                         zoom_y = SpringState::new(frame.center.y, 0.0);
                     }
-                } else if auto_keyframed.is_some() && i > 0 {
-                    // Regenerated click zooms carry their timed waypoints, but
-                    // the project's Motion presets still shape how the camera
-                    // reaches each one.
+                } else if i > 0 {
+                    // Both generated click zooms and recorded manual traces
+                    // carry timed waypoints, but the project's Motion presets
+                    // still shape how the camera reaches each one.
                     integrate(&mut zoom_scale, frame.scale, &project.zoom_style.spring, dt);
                     integrate(&mut zoom_x, frame.center.x, &project.zoom_style.spring, dt);
                     integrate(&mut zoom_y, frame.center.y, &project.zoom_style.spring, dt);
                 } else {
-                    // Manual traces already contain the live camera, including
-                    // its pan. Keep them exact rather than adding spring lag.
                     zoom_scale = SpringState::new(frame.scale, 0.0);
                     zoom_x = SpringState::new(frame.center.x, 0.0);
                     zoom_y = SpringState::new(frame.center.y, 0.0);
@@ -594,7 +591,7 @@ mod tests {
     }
 
     #[test]
-    fn editable_manual_zoom_follows_the_keyframes_without_spring_lag() {
+    fn editable_manual_zoom_honors_motion_presets_and_cut_animation() {
         let mut project = Project::defaults("manual-keyframes", 4.0);
         project.cursor.visible = true;
         project.cursor.hide_when_idle_ms = -1;
@@ -613,12 +610,28 @@ mod tests {
                 crate::project::ZoomKeyframe { t: 2.0, zoom: 2.0, x: 0.6, y: 0.7 },
             ],
         }];
-        let track = MotionTrack::build(4.0, 100, 100, &[], &project, 60.0);
-        let at = track.sample(1.5);
-        assert!((at.zoom_scale - 1.6).abs() < 0.001);
-        assert!((at.zoom_cx - 0.4).abs() < 0.001);
-        assert!((at.zoom_cy - 0.5).abs() < 0.001);
+        let default = MotionTrack::build(4.0, 100, 100, &[], &project, 60.0);
+        let at = default.sample(1.5);
+        assert!(at.zoom_scale > 1.2 && at.zoom_scale < 1.6, "manual zoom leaned on the keyframe directly");
+        assert!(at.zoom_center_velocity > 0.01, "manual zoom does not drive motion blur");
         assert!(at.zoom_rigid);
+
+        let mut snappy = project.clone();
+        snappy.zoom_style.spring = Spring { mass: 1.4, stiffness: 300.0, damping: 34.0 };
+        let snappy = MotionTrack::build(4.0, 100, 100, &[], &snappy, 60.0);
+        assert!(
+            snappy.sample(1.5).zoom_scale - default.sample(1.5).zoom_scale > 0.01,
+            "the Motion preset did not change a manual zoom"
+        );
+
+        let mut instant = project.clone();
+        instant.zoom_style.instant_animation = true;
+        let instant = MotionTrack::build(4.0, 100, 100, &[], &instant, 60.0);
+        assert!((instant.sample(0.5).zoom_scale - 1.0).abs() < 0.001);
+        let cut = instant.sample(1.5);
+        assert!((cut.zoom_scale - 2.0).abs() < 0.001, "manual cut-in animated");
+        assert!((cut.zoom_cx - 0.5).abs() < 0.001 && (cut.zoom_cy - 0.5).abs() < 0.001);
+        assert!((instant.sample(3.05).zoom_scale - 1.0).abs() < 0.001, "manual cut-out animated");
     }
 
     #[test]

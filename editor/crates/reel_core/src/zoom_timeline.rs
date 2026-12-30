@@ -370,7 +370,8 @@ fn active_keyframed(segments: &[ZoomSegment], time: f64) -> Option<&ZoomSegment>
 
 /// The camera frame at `time` for any non-baked segment carrying keyframes:
 /// manual traces interpolate linearly, generated click zooms use the timed
-/// recorder curve. Callers bypass the editor zoom spring for these frames.
+/// recorder curve. The motion track runs these targets through the project's
+/// zoom spring, unless animations are set to cut.
 pub fn keyframed_at(segments: &[ZoomSegment], time: f64) -> Option<ZoomFrame> {
     let segment = active_keyframed(segments, time)?;
     if segment.manual { manual_keyframe_at(segment, time) } else { auto_keyframe_at(segment, time) }
@@ -385,12 +386,19 @@ pub fn auto_keyframed_at(segments: &[ZoomSegment], time: f64) -> Option<ZoomFram
     auto_keyframe_at(segment, time)
 }
 
-/// The generated keyframed target when animations cut instead of gliding:
-/// each keyframe holds until the next one arrives.
-pub fn auto_keyframed_cut_at(segments: &[ZoomSegment], time: f64) -> Option<ZoomFrame> {
+/// The keyframed target when animations cut instead of gliding. Generated
+/// click zooms hold each waypoint until the next arrives; a recorded manual
+/// trace cuts straight to its zoom level and target and back out at its ends.
+pub fn keyframed_cut_at(segments: &[ZoomSegment], time: f64) -> Option<ZoomFrame> {
     let segment = active_keyframed(segments, time)?;
     if segment.manual {
-        return None;
+        return Some(ZoomFrame {
+            scale: cpp::max(segment.level, 1.0),
+            center: PointF::new(
+                cpp::clamp(segment.target.x, 0.0, 1.0),
+                cpp::clamp(segment.target.y, 0.0, 1.0),
+            ),
+        });
     }
     let frames = &segment.keyframes;
     let index = frames.partition_point(|frame| frame.t <= time);
