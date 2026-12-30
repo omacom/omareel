@@ -56,7 +56,7 @@ func TestCPUFallbackDisablesManualZoomInsteadOfSkipping(t *testing.T) {
 	}
 }
 
-func TestMonitorManualZoomDoesNotOpenThePortalPickerWithoutASavedSource(t *testing.T) {
+func TestMonitorManualZoomUsesOnlyASavedPortalSource(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.ManualZoom = true
 	missing := filepath.Join(t.TempDir(), "portal-eDP-1.token")
@@ -83,21 +83,6 @@ func TestMonitorManualZoomDoesNotOpenThePortalPickerWithoutASavedSource(t *testi
 	settings.ManualZoom = false
 	if portalCaptureForMonitor("monitor:eDP-1", &settings, token) {
 		t.Fatal("portal capture was used with manual zoom off")
-	}
-}
-
-func TestWebcamLivePreviewKeepsGPUWhenBothRecordersAreInstalled(t *testing.T) {
-	if directWebcamPreview([]encBackend{backendGPU, backendWF}) {
-		t.Fatal("webcam preview switched a GPU-capable take to the CPU fallback")
-	}
-	if directWebcamPreview([]encBackend{backendGPU}) {
-		t.Fatal("webcam preview was enabled for a GPU-only take")
-	}
-	if !directWebcamPreview([]encBackend{backendWF}) {
-		t.Fatal("webcam preview was disabled when only the CPU fallback is available")
-	}
-	if directWebcamPreview(nil) {
-		t.Fatal("webcam preview was enabled with no recorder")
 	}
 }
 

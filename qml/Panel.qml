@@ -654,7 +654,13 @@ Panel {
     var after = root.settingsValues(root.settings)
     var before = root.settingsSynced
     root.settingsSynced = after
-    if (root.updatingSettings || before === null) return
+    if (root.updatingSettings) return
+    if (before === null) {
+      // Refresh once on startup so IPC and bar actions use reel.json instead
+      // of a stale shell.json entry before the panel opens.
+      root.refreshConfig()
+      return
+    }
     var patch = Model.settingsPatch(before, after)
     if (patch === null) return
     if (patch.outputDir !== undefined) root.configOutputDirty = true

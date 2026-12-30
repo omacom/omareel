@@ -22,6 +22,12 @@ if command -v uname >/dev/null 2>&1; then
   esac
 fi
 
+# Run the new engine once before removing the legacy plugin: its startup
+# migrates the old widget settings from shell.json while that entry still exists.
+if [[ -x "$ENGINE" ]]; then
+  "$ENGINE" --version >/dev/null 2>&1 || true
+fi
+
 if [[ "$LEGACY_PLUGIN_DIR" != "$PLUGIN_DIR" && -d "$LEGACY_PLUGIN_DIR" ]]; then
   if command -v omarchy >/dev/null 2>&1; then
     omarchy plugin remove io.github.tahadx.reel --yes >/dev/null 2>&1 || true

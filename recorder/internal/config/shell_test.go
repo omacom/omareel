@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -73,4 +74,30 @@ func TestMigrateShellSettingsMarksAnEmptyInstall(t *testing.T) {
 	if !LoadSettings(paths).ShellSettingsMigrated {
 		t.Fatal("migration marker was not written without a shell config")
 	}
+	document := readShellTestDocument(t, paths.Config)
+	if _, ok := document["outputDir"]; ok {
+		t.Fatal("migration materialized outputDir and hid the editor's legacy fallback")
+	}
+}
+
+func TestMigrateShellSettingsWaitsForTheWidgetEntry(t *testing.T) {
+	paths := platform.ForTest(t.TempDir())
+	writeShellConfig(t, paths, `{"bar":{"layout":{"right":[{"id":"omarchy.clock"}]}}}`)
+	MigrateShellSettings(paths)
+	if platform.PathExists(paths.Config) {
+		t.Fatal("migration completed while the Reel widget entry was missing")
+	}
+}
+
+func readShellTestDocument(t *testing.T, path string) map[string]any {
+	t.Helper()
+	text, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document map[string]any
+	if err := json.Unmarshal(text, &document); err != nil {
+		t.Fatal(err)
+	}
+	return document
 }

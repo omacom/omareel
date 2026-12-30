@@ -139,28 +139,6 @@ func TestResolvePortalTarget(t *testing.T) {
 	}
 }
 
-func TestResolvePortalTargetUsesFocusedMonitor(t *testing.T) {
-	dir := t.TempDir()
-	script := filepath.Join(dir, "hyprctl")
-	body := "#!/bin/sh\nprintf '%s\\n' '[{\"name\":\"DP-1\",\"focused\":true}]'\n"
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-
-	s := newRecorderService(platform.ForTest(t.TempDir()))
-	choice, err := s.ResolveTarget("portal")
-	if err != nil {
-		t.Fatalf("resolve portal: %v", err)
-	}
-	if choice.Target != "portal" || choice.Kind != "portal" || choice.Monitor != "DP-1" {
-		t.Errorf("choice = %#v", choice)
-	}
-	if choice.Label != "DP-1 · portal" {
-		t.Errorf("label = %q", choice.Label)
-	}
-}
-
 func TestResolveRegionTargetFarFromEveryMonitor(t *testing.T) {
 	s := newRecorderService(platform.ForTest(t.TempDir()))
 	choice, err := s.ResolveTarget("region:1280x720+-50000+-50000")

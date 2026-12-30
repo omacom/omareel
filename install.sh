@@ -225,6 +225,12 @@ rm -f -- "$PLUGIN_DIR/AGENTS.md" "$PLUGIN_DIR/CLAUDE.md"
 rm -rf -- "$PLUGIN_DIR/.agents" "$PLUGIN_DIR/.claude" "$PLUGIN_DIR/.codex" "$PLUGIN_DIR/.gemini"
 rm -f -- "$PLUGIN_DIR/.reel-dev-source"
 
+# Import the legacy widget's shell.json settings with the new engine before
+# removing the old plugin, which deletes that layout entry.
+if [[ -x "$PLUGIN_DIR/bin/reel-native" ]]; then
+  "$PLUGIN_DIR/bin/reel-native" --version >/dev/null 2>&1 || true
+fi
+
 # Reel moved from the personal tahadx plugin id to the omacom one. Remove the
 # old plugin through Omarchy so its shell registration goes away too, then drop
 # the directory as a fallback when the shell is unavailable.

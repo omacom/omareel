@@ -131,22 +131,19 @@ func (s *Service) runTake(ctx context.Context, settings *config.Settings, choice
 	}
 	// The compositor's software cursor under zoom is only clean when the
 	// recorder reads the screencopy/mirror path. A monitor take uses gsr's
-	// portal capture for manual zoom only when that monitor already has a saved
+	// portal capture for manual zoom when that monitor already has a saved
 	// portal source; Reel never opens the system screen-share picker on its
-	// own. Region and window takes stay at 1x. The CPU fallback has no portal
-	// capture path, so do not let manual zoom block it.
+	// own. Direct monitor takes without a saved source record at 1x. Region and
+	// window takes stay at 1x. The CPU fallback has no portal capture path, so
+	// do not let manual zoom block it.
 	portalToken := s.paths.PortalTokenFor(choice.Monitor)
 	portalCapture := portalCaptureForMonitor(target, settings, portalToken)
+	zoomCapture := portalCapture || target == "portal"
 	if !hasRecordingBackend(backends, backendGPU) {
-		s.disableManualZoomForCPUFallback(target, settings, &portalCapture)
+		s.disableManualZoomForCPUFallback(target, settings, &zoomCapture)
 	}
-	if settings.ManualZoom && !portalCapture {
-		if strings.HasPrefix(target, "monitor:") {
-			s.logf("zoom: manual zoom is off for this take: no saved portal source for %s", choice.Monitor)
-			s.notify("normal", "Manual zoom is off for this take: no saved screen source for this monitor.")
-		} else {
-			s.notify("normal", "Manual zoom needs a monitor take; this take records at 1×.")
-		}
+	if settings.ManualZoom && !zoomCapture {
+		s.logf("zoom: manual zoom is off for %s: no saved portal source", target)
 		settings.ManualZoom = false
 	}
 	// The live webcam preview is a `reel-` layer surface; the capture plugin
@@ -329,7 +326,7 @@ func (s *Service) runTake(ctx context.Context, settings *config.Settings, choice
 			continue
 		}
 		if backend == backendWF {
-			s.disableManualZoomForCPUFallback(target, settings, &portalCapture)
+			s.disableManualZoomForCPUFallback(target, settings, &zoomCapture)
 		}
 		if livePreview && !portalCapture && target != "portal" && backend != backendWF {
 			s.webcam.CleanupWebcam()

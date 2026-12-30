@@ -141,9 +141,8 @@ target, Reel opens the picker, and an output that
 falls back to `portal`: the system dialog chooses the source, and an area take
 records the whole output. This is the path for a headless Hyprland output
 created with `hyprctl output create headless`. `--target portal` selects it
-explicitly, which is also useful in scripts. When Hyprland has a focused
-monitor, `--target portal` saves the chosen source under that monitor's token
-so later monitor takes can use manual zoom.
+explicitly, which is also useful in scripts and for manual zoom through the
+portal.
 
 Examples:
 
@@ -633,17 +632,12 @@ build it with `scripts/install-capture-plugin` (or `editor/plugin` by hand) into
 plugin the CPU fallback hides the compositor pointer for the whole take. A 0.56
 plugin build keeps the zoom baked into `screen.mp4`; those intervals stay
 read-only in the editor.
-A monitor take uses the portal capture path for manual zoom only when that
-monitor already has a saved portal source in
+A monitor take uses the portal capture path for manual zoom when that monitor
+already has a saved portal source in
 `$XDG_STATE_HOME/omarchy/reel/portal-<monitor>.token`. Reel never opens the
-system screen-share picker on its own: without a saved source the monitor
-records directly through KMS and manual zoom is off for that take. An older
-shared `portal.token` does not record which output it selected, so monitor
-takes do not reuse it. To choose a portal source for a monitor deliberately,
-focus that monitor and run `reel start --target portal` once; the selected
-source is then stored under that monitor's token and later monitor takes use
-portal capture for manual zoom without opening the picker. With no focused
-monitor, `--target portal` uses the shared token, as for a headless output. Manual zoom on a window or area take records at 1×. Pausing or stopping
+system screen-share picker on its own; without a saved source the monitor
+records directly through KMS at 1×. `reel start --target portal` records
+through the portal and supports manual zoom directly. Pausing or stopping
 resets the view to 1×. The recorder writes each live interval into the bundle's
 `project.json`; the editor applies them and draws the synthetic cursor for the
 whole take. During an applied manual zoom it follows the recorded pointer

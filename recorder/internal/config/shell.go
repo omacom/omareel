@@ -35,45 +35,77 @@ func MigrateShellSettings(paths platform.Paths) {
 	if settings.ShellSettingsMigrated {
 		return
 	}
-	patch := map[string]any{"shellSettingsMigrated": true}
-	if saved, ok := readShellSettings(paths); ok {
-		if settings.OutputDir == "" && saved.OutputDir != "" {
-			patch["outputDir"] = saved.OutputDir
-		}
-		if settings.ExportQuality == "" && saved.ExportQuality != "" {
-			patch["exportQuality"] = saved.ExportQuality
-		}
-	}
-	updated, err := ApplySettings(paths, patch)
-	if err != nil {
-		platform.Log(paths, "shell settings: cannot import: "+err.Error())
+	document, ok := rawConfigDocument(paths)
+	if !ok {
 		return
 	}
-	if err := SaveSettings(paths, updated); err != nil {
+	if _, exists := document["shellSettingsMigrated"]; !exists {
+		if saved, found, present := readShellSettings(paths); !present || found {
+			if found {
+				if settings.OutputDir == "" && saved.OutputDir != "" {
+					if _, set := document["outputDir"]; !set {
+						document["outputDir"] = saved.OutputDir
+					}
+				}
+				if settings.ExportQuality == "" && saved.ExportQuality != "" {
+					if _, set := document["exportQuality"]; !set {
+						document["exportQuality"] = saved.ExportQuality
+					}
+				}
+			}
+			document["shellSettingsMigrated"] = true
+		} else {
+			return
+		}
+	}
+	body, err := json.MarshalIndent(document, "", "  ")
+	if err != nil {
+		platform.Log(paths, "shell settings: cannot encode: "+err.Error())
+		return
+	}
+	if err := platform.WriteAtomic(paths.Config, string(body)); err != nil {
 		platform.Log(paths, "shell settings: cannot write "+paths.Config+": "+err.Error())
 	}
 }
 
-func readShellSettings(paths platform.Paths) (shellSettings, bool) {
+// rawConfigDocument loads the existing reel.json object, or an empty object
+// when the file does not exist, so migration can add only the imported keys
+// without materializing every Go default (which would hide the editor's
+// legacy settings.json fallback for an absent outputDir).
+func rawConfigDocument(paths platform.Paths) (map[string]any, bool) {
+	body, ok := platform.ReadBounded(paths.Config, maxConfigBytes)
+	if !ok {
+		return map[string]any{}, true
+	}
+	decoder := json.NewDecoder(strings.NewReader(string(body)))
+	decoder.UseNumber()
+	var document map[string]any
+	if err := decoder.Decode(&document); err != nil || document == nil {
+		return nil, false
+	}
+	return document, true
+}
+
+func readShellSettings(paths platform.Paths) (shellSettings, bool, bool) {
 	body, ok := platform.ReadBounded(filepath.Join(paths.ConfigDir, "shell.json"), maxShellConfigBytes)
 	if !ok {
-		return shellSettings{}, false
+		return shellSettings{}, false, false
 	}
 	var root any
 	if err := json.Unmarshal(body, &root); err != nil {
-		return shellSettings{}, false
+		return shellSettings{}, false, true
 	}
 	entry := findShellEntry(root, shellPluginID)
 	if entry == nil {
 		entry = findShellEntry(root, legacyShellPluginID)
 	}
 	if entry == nil {
-		return shellSettings{}, false
+		return shellSettings{}, false, true
 	}
 	return shellSettings{
 		OutputDir:     shellString(entry, "outputDir"),
 		ExportQuality: shellString(entry, "exportQuality"),
-	}, true
+	}, true, true
 }
 
 func findShellEntry(value any, id string) map[string]any {
