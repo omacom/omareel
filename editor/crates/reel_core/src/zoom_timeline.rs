@@ -624,6 +624,29 @@ mod tests {
     }
 
     #[test]
+    fn auto_target_holds_through_a_pointer_gap_and_jumps_on_reentry() {
+        let style = ZoomStyle { snap_to_edges_ratio: 0.0, ..ZoomStyle::default() };
+        let zooms = [zoom(0.0, 5.0)];
+        let samples = [
+            sample(0.0, 0.20, 0.30),
+            sample(2.0, 0.20, 0.30),
+            sample(2.0, 0.80, 0.70),
+            sample(3.0, 0.80, 0.70),
+        ];
+        let held = target_at(&zooms, &samples, 1.0, &style);
+        assert!((held.center.x - 0.20).abs() < 0.0001);
+        assert!((held.center.y - 0.30).abs() < 0.0001);
+        let after = target_at(&zooms, &samples, 2.5, &style);
+        assert!((after.center.x - 0.80).abs() < 0.0001);
+        assert!((after.center.y - 0.70).abs() < 0.0001);
+
+        let late = [zoom(1.5, 5.0)];
+        let before_return = target_at(&late, &samples, 1.8, &style);
+        assert!((before_return.center.x - 0.20).abs() < 0.0001);
+        assert!((before_return.center.y - 0.30).abs() < 0.0001);
+    }
+
+    #[test]
     fn a_fixed_target_stays_where_the_user_picked_it() {
         let mut fixed = zoom(0.0, 2.0);
         fixed.automatic_target = false;

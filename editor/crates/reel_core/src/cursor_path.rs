@@ -43,8 +43,23 @@ pub fn decimate_with_holds(raw: &[CursorSample], fps: f64, min_distance: f64) ->
     let mut hold: Option<CursorSample> = None;
     let mut previous = first;
     for &sample in &raw[1..] {
-        let stationary = sample.position == previous.position;
+        let old = previous;
         previous = sample;
+        if sample.time == old.time && sample.position != old.position {
+            // Two positions at one timestamp encode a hidden-pointer gap: hold
+            // the old spot until re-entry, then jump to the new one.
+            if let Some(waiting) = hold.take() {
+                if waiting.time > result[result.len() - 1].time && waiting.time < sample.time {
+                    result.push(waiting);
+                }
+            }
+            if result[result.len() - 1].time < old.time {
+                result.push(old);
+            }
+            result.push(sample);
+            continue;
+        }
+        let stationary = sample.position == old.position;
         let last = result[result.len() - 1];
         if stationary {
             if sample.time - last.time >= window {
@@ -112,6 +127,22 @@ mod tests {
         assert_eq!(decimate(&raw, 60.0, 1.0).len(), 2);
         assert_eq!(position_at(&[s(0.0, 0.0, 0.0), s(1.0, 100.0, 50.0)], 0.5), PointF::new(50.0, 25.0));
         assert_eq!(position_at(&[], 1.0), PointF::new(0.5, 0.5));
+    }
+
+    #[test]
+    fn duplicate_timestamps_hold_the_old_position_then_jump() {
+        let raw = [
+            s(0.0, 10.0, 10.0),
+            s(1.0, 20.0, 20.0),
+            s(3.0, 20.0, 20.0),
+            s(3.0, 90.0, 90.0),
+            s(4.0, 80.0, 80.0),
+        ];
+        let samples = decimate_with_holds(&raw, 60.0, 1.0);
+        assert_eq!(samples.iter().map(|sample| sample.time).collect::<Vec<_>>(), [0.0, 1.0, 3.0, 3.0, 4.0]);
+        assert_eq!(position_at(&samples, 2.0), PointF::new(20.0, 20.0));
+        assert_eq!(position_at(&samples, 3.0), PointF::new(90.0, 90.0));
+        assert_eq!(position_at(&samples, 3.5), PointF::new(85.0, 85.0));
     }
 
     #[test]

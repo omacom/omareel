@@ -109,6 +109,9 @@ impl MotionTrack {
         let mut raw: Vec<CursorSample> = Vec::new();
         let mut visibility: Vec<(f64, bool)> = Vec::new();
         let mut has_pointer_input = false;
+        let mut pointer_visible = true;
+        let mut moved_while_hidden = false;
+        let mut restart_next = false;
         for event in events {
             let normalized = PointF::new(
                 event.position.x / f64::from(cpp::max(1, source_width)),
@@ -117,6 +120,16 @@ impl MotionTrack {
             match event.kind {
                 InputKind::Move => {
                     has_pointer_input = true;
+                    if !pointer_visible {
+                        moved_while_hidden = true;
+                    }
+                    if std::mem::take(&mut restart_next) {
+                        if let Some(last) = raw.last() {
+                            // Hold the last visible position until re-entry, then
+                            // start the new path at this timestamp.
+                            raw.push(CursorSample { time: event.time, position: last.position });
+                        }
+                    }
                     raw.push(CursorSample { time: event.time, position: normalized });
                 }
                 InputKind::ButtonDown => {
@@ -134,7 +147,21 @@ impl MotionTrack {
                     }
                 }
                 InputKind::Scroll => has_pointer_input = true,
-                InputKind::Visibility => visibility.push((event.time, event.visible)),
+                InputKind::Visibility => {
+                    if !event.visible {
+                        if pointer_visible {
+                            moved_while_hidden = false;
+                        }
+                        pointer_visible = false;
+                        restart_next = false;
+                    } else {
+                        if !pointer_visible && !moved_while_hidden {
+                            restart_next = true;
+                        }
+                        pointer_visible = true;
+                    }
+                    visibility.push((event.time, event.visible));
+                }
                 _ => {}
             }
         }
@@ -235,7 +262,9 @@ impl MotionTrack {
             // The compositor pointer is not visible in games or any client
             // that hides it. Do not draw the synthetic cursor then, even while
             // relative mouse telemetry keeps moving.
-            if !hidden && !source_visible_at(time) {
+            let source_visible = source_visible_at(time);
+            let reentered = i > 0 && source_visible && !source_visible_at(time - dt);
+            if !hidden && !source_visible {
                 hidden = true;
             }
             let scale_target = if pressed {
@@ -309,10 +338,12 @@ impl MotionTrack {
                 zoom_rigid = false;
             }
             if i > 0 {
-                if manual_zoom.is_some() || auto_zoom || !project.cursor.smoothing {
+                if manual_zoom.is_some() || auto_zoom || !project.cursor.smoothing || reentered {
                     // The live camera and pointer are raw during a manual
                     // zoom; an auto zoom follows the same rule so the cursor
-                    // stays on the camera centre instead of trailing it.
+                    // stays on the camera centre instead of trailing it. A
+                    // pointer re-entering the capture starts at its new spot
+                    // instead of sliding from its old one.
                     cursor_x = SpringState::new(cursor_target.x, 0.0);
                     cursor_y = SpringState::new(cursor_target.y, 0.0);
                 } else {
@@ -732,6 +763,39 @@ mod tests {
         assert!(track.sample(0.0).cursor_opacity < 0.05);
         assert!(track.sample(1.5).cursor_opacity < 0.05);
         assert!(track.sample(3.5).cursor_opacity > 0.95);
+    }
+
+    #[test]
+    fn visibility_gap_holds_the_auto_zoom_and_starts_a_new_cursor_path() {
+        let mut project = Project::defaults("hidden-gap", 4.0);
+        project.cursor.visible = true;
+        project.cursor.hide_when_idle_ms = -1;
+        project.cursor.smoothing = true;
+        project.zooms = vec![crate::project::ZoomSegment {
+            id: "auto".into(),
+            start: 0.0,
+            end: 4.0,
+            level: 2.0,
+            automatic_target: true,
+            target: PointF::default(),
+            baked: false,
+            manual: false,
+            keyframes: Vec::new(),
+        }];
+        let events = [
+            moves_to(0.0, 20.0, 20.0),
+            visibility_at(1.0, false),
+            visibility_at(2.0, true),
+            moves_to(2.0, 80.0, 80.0),
+            moves_to(3.0, 80.0, 80.0),
+        ];
+        let track = MotionTrack::build(4.0, 100, 100, &events, &project, 60.0);
+        let gap = track.sample(1.5);
+        assert!((gap.zoom_cx - 0.2).abs() < 0.05, "auto zoom drifted in gap to {}", gap.zoom_cx);
+        assert!((gap.cursor_x - 0.2).abs() < 0.001);
+        assert!(gap.cursor_opacity < 0.05);
+        let reentered = track.sample(2.5);
+        assert!((reentered.cursor_x - 0.8).abs() < 0.001);
     }
 
     #[test]
