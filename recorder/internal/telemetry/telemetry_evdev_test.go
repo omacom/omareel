@@ -93,6 +93,28 @@ func TestCursorVisibilityTrackerWritesOnlyChanges(t *testing.T) {
 	}
 }
 
+func TestCursorVisibilityHidesOutsideCapture(t *testing.T) {
+	writer, path := newTestTelemetryWriter(t)
+	var tracker cursorVisibilityTracker
+	tracker.poll(writer, true, true)
+	tracker.setInside(writer, false)
+	tracker.setInside(writer, false)
+	tracker.setInside(writer, true)
+	tracker.poll(writer, false, true)
+	tracker.setInside(writer, false)
+	tracker.setInside(writer, true)
+
+	lines := readTelemetryLines(t, path)
+	if len(lines) != 4 {
+		t.Fatalf("got %d visibility lines, want 4: %#v", len(lines), lines)
+	}
+	for index, want := range []bool{true, false, true, false} {
+		if lines[index]["type"] != "cursor" || lines[index]["visible"] != want {
+			t.Errorf("line %d = %#v, want cursor visible=%t", index, lines[index], want)
+		}
+	}
+}
+
 func TestRecorderHiddenCursorKeepsSyntheticPointerVisible(t *testing.T) {
 	writer, path := newTestTelemetryWriter(t)
 	marker := filepath.Join(t.TempDir(), "cursor-invisible")

@@ -292,16 +292,24 @@ func (s *CaptureSpace) toCapture(logicalX, logicalY float64) (float64, float64) 
 	// stretched across the full frame.
 	localX := (logicalX - s.x) * s.scale
 	localY := (logicalY - s.y) * s.scale
-	if localX < 0 || localX > s.sourceWidth || localY < 0 || localY > s.sourceHeight {
-		// Keep a pointer outside the source outside the frame. Mapping it
-		// through the centred placement would place it in the black bars,
-		// where the editor treats it as an inside-frame cursor.
-		return -1, -1
-	}
 	outputWidth, outputHeight := fitCaptureResolution(s.sourceWidth, s.sourceHeight, s.width, s.height)
 	targetX, targetY := captureTargetPosition(s.width, s.height, outputWidth, outputHeight)
 	x := targetX + localX*float64(outputWidth)/s.sourceWidth
 	y := targetY + localY*float64(outputHeight)/s.sourceHeight
+	// Keep a pointer outside the source outside the frame in the direction it
+	// left. A centred source otherwise maps the letterbox bars into the
+	// frame, and a constant sentinel makes the editor interpolate toward the
+	// top-left instead of following the exit edge.
+	if localX < 0 {
+		x = math.Min(x, -1)
+	} else if localX > s.sourceWidth {
+		x = math.Max(x, float64(s.width)+1)
+	}
+	if localY < 0 {
+		y = math.Min(y, -1)
+	} else if localY > s.sourceHeight {
+		y = math.Max(y, float64(s.height)+1)
+	}
 	return roundPx(x), roundPx(y)
 }
 
@@ -315,12 +323,20 @@ func captureTargetPosition(frameWidth, frameHeight, outputWidth, outputHeight ui
 // is centred inside it.
 func (s *CaptureSpace) bounds() capture.CaptureBounds {
 	s.refreshSource()
+	return s.capturedBounds()
+}
+
+func (s *CaptureSpace) capturedBounds() capture.CaptureBounds {
 	if s.sourceWidth <= 0 || s.sourceHeight <= 0 {
 		return capture.FrameBounds(float64(s.width), float64(s.height))
 	}
 	outputWidth, outputHeight := fitCaptureResolution(s.sourceWidth, s.sourceHeight, s.width, s.height)
 	targetX, targetY := captureTargetPosition(s.width, s.height, outputWidth, outputHeight)
 	return capture.NewCaptureBounds(targetX, targetY, float64(outputWidth), float64(outputHeight))
+}
+
+func (s *CaptureSpace) containsCaptured(x, y float64) bool {
+	return s.capturedBounds().Contains(x, y)
 }
 
 // centreLogical is a sane starting point when the compositor cannot report the

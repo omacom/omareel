@@ -102,17 +102,45 @@ func (p *pointerTracker) position() (float64, float64) {
 // hide conditions). Only changes are written; the first successful poll anchors
 // the state, including a hidden pointer such as a fullscreen game's.
 type cursorVisibilityTracker struct {
-	known   bool
-	visible bool
+	known         bool
+	visible       bool
+	clientKnown   bool
+	clientVisible bool
+	insideKnown   bool
+	inside        bool
 }
 
-func (v *cursorVisibilityTracker) poll(writer *telemetryWriter, visible, ok bool) {
-	if !ok || (v.known && v.visible == visible) {
+func (v *cursorVisibilityTracker) emit(writer *telemetryWriter) {
+	if !v.clientKnown {
+		return
+	}
+	visible := v.clientVisible && (!v.insideKnown || v.inside)
+	if v.known && v.visible == visible {
 		return
 	}
 	v.known = true
 	v.visible = visible
 	writer.write(cursorValue(writer.t(), visible))
+}
+
+func (v *cursorVisibilityTracker) poll(writer *telemetryWriter, visible, ok bool) {
+	if !ok {
+		return
+	}
+	v.clientKnown = true
+	v.clientVisible = visible
+	v.emit(writer)
+}
+
+// setInside hides the synthetic pointer while it is outside the captured
+// source, separate from whether the client itself hides its cursor.
+func (v *cursorVisibilityTracker) setInside(writer *telemetryWriter, inside bool) {
+	if v == nil || (v.insideKnown && v.inside == inside) {
+		return
+	}
+	v.insideKnown = true
+	v.inside = inside
+	v.emit(writer)
 }
 
 // pollCursorVisibility records the source pointer's visibility. While the
@@ -197,7 +225,8 @@ type pendingInput struct {
 	wheelHi float64
 	// A press that started inside the capture must still report its release,
 	// even when the pointer was dragged out of frame.
-	pressed [3]bool
+	pressed    [3]bool
+	visibility *cursorVisibilityTracker
 }
 
 func (p *pendingInput) flushMove(
@@ -226,6 +255,7 @@ func (p *pendingInput) flushMove(
 		logicalX, logicalY := tracker.position()
 		x, y = space.toCapture(logicalX, logicalY)
 	}
+	p.visibility.setInside(writer, space.containsCaptured(x, y))
 	writer.write(moveValue(writer.t(), x, y))
 	return x, y, true
 }
@@ -245,7 +275,8 @@ func (p *pendingInput) flushScroll(
 	}
 	p.wheel, p.wheelHi = 0, 0
 	x, y := pointerPosition(tracker, space, sampler, false)
-	if !space.bounds().Contains(x, y) {
+	p.visibility.setInside(writer, space.containsCaptured(x, y))
+	if !space.containsCaptured(x, y) {
 		// A wheel event on another monitor is not part of this take.
 		return
 	}
@@ -269,6 +300,9 @@ func runListener(
 	zoomNow := func() float64 { return readTelemetryZoom(zoomFile) }
 	sampler := newPointerSampler(cursorPosition, moveSampleInterval)
 
+	var visibility cursorVisibilityTracker
+	pollCursorVisibility(cursorHiddenMarker, &visibility, writer)
+
 	// The initial position is not a movement; record one sync so consumers can
 	// distinguish a fresh start from a corrected drift.
 	var tracker *pointerTracker
@@ -283,13 +317,12 @@ func runListener(
 	if initialSync {
 		x, y := tracker.position()
 		x, y = space.toCapture(x, y)
+		visibility.setInside(writer, space.containsCaptured(x, y))
 		writer.write(syncValue(writer.t(), x, y, "hyprctl", zoomNow()))
 	}
-	var visibility cursorVisibilityTracker
-	pollCursorVisibility(cursorHiddenMarker, &visibility, writer)
 
 	nextSync := time.Now()
-	input := pendingInput{}
+	input := pendingInput{visibility: &visibility}
 	// Taps are synthesized above evdev by the compositor, so only look for
 	// them when the compositor turns taps into clicks.
 	tapsEnabled := tapToClick()
@@ -356,6 +389,7 @@ func runListener(
 			if x, y, ok := sampler.sample(true); ok {
 				tracker.resync(x, y)
 				x, y = space.toCapture(x, y)
+				visibility.setInside(writer, space.containsCaptured(x, y))
 				writer.write(syncValue(writer.t(), x, y, "hyprctl", zoomNow()))
 			}
 			pollCursorVisibility(cursorHiddenMarker, &visibility, writer)
@@ -428,7 +462,7 @@ func handleInputEvent(
 					click := tapsEnabled && caps.touch && tap.isTap()
 					tap.hasDown = false
 					if click {
-						emitTap(writer, space, tracker, sampler, zoom)
+						emitTap(writer, space, tracker, sampler, zoom, input.visibility)
 					}
 				}
 			}
@@ -466,10 +500,11 @@ func handleInputEvent(
 		if !sampled {
 			x, y = pointerPosition(tracker, space, sampler, true)
 		}
+		input.visibility.setInside(writer, space.containsCaptured(x, y))
 		if state == "down" {
 			// A press outside a window/area take, or on another monitor, must
 			// never become a zoom target inside the recorded frame.
-			if !space.bounds().Contains(x, y) {
+			if !space.containsCaptured(x, y) {
 				return
 			}
 			input.pressed[slot] = true
@@ -518,6 +553,7 @@ func emitTap(
 	tracker *pointerTracker,
 	sampler *pointerSampler,
 	zoom func() float64,
+	visibility *cursorVisibilityTracker,
 ) {
 	clickT := writer.t()
 	// The zoom at the contact, before the settle wait can see a later step.
@@ -526,6 +562,7 @@ func emitTap(
 	// moment to move the cursor onto the tap.
 	time.Sleep(tapSettle)
 	x, y := pointerPosition(tracker, space, sampler, true)
+	visibility.setInside(writer, space.containsCaptured(x, y))
 	writer.write(buttonValue(clickT, "left", "down", x, y, &factor))
 	writer.write(buttonValue(clickT, "left", "up", x, y, nil))
 }

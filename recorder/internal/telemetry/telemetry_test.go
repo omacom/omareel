@@ -288,9 +288,21 @@ func TestCaptureSpaceCentersAResizedPortalWindow(t *testing.T) {
 	if bounds.X != 240 || bounds.Y != 0 || bounds.Width != 960 || bounds.Height != 1080 {
 		t.Fatalf("centred resize bounds = %+v, want 240,0 960x1080", bounds)
 	}
-	// A pointer in the newly letterboxed area must not map into the frame.
-	if x, y := space.toCapture(200, 540); x != -1 || y != -1 {
-		t.Fatalf("letterbox pointer = (%v, %v), want (-1, -1)", x, y)
+	// A pointer in the newly letterboxed area must leave through the side it
+	// crossed, not jump to a corner or map into the frame.
+	if x, y := space.toCapture(200, 540); x >= 0 || y != 540 {
+		t.Fatalf("left letterbox pointer = (%v, %v), want negative x at y 540", x, y)
+	}
+	if x, y := space.toCapture(1400, 540); x <= 1440 || y != 540 {
+		t.Fatalf("right letterbox pointer = (%v, %v), want outside right x at y 540", x, y)
+	}
+	if x, y := space.toCapture(720, -20); x != 720 || y >= 0 {
+		t.Fatalf("upper letterbox pointer = (%v, %v), want x 720 with negative y", x, y)
+	}
+	// Without letterboxing, outside coordinates keep their real distance.
+	plain := testFlatSpace()
+	if x, y := plain.toCapture(2600, 100); x != 2600 || y != 100 {
+		t.Fatalf("plain right exit = (%v, %v), want (2600, 100)", x, y)
 	}
 }
 
