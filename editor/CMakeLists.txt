@@ -243,18 +243,10 @@ if(BUILD_TESTING)
     endif()
 endif()
 
-set(REEL_EDITOR_EXEC "${CMAKE_INSTALL_PREFIX}/lib/reel/reel-editor")
-cmake_path(NORMAL_PATH REEL_EDITOR_EXEC)
-# Quote and escape the executable for the desktop entry's Exec key. Prefixes
-# can contain spaces and desktop-entry reserved characters.
-string(REPLACE "\\" "\\\\" REEL_EDITOR_EXEC "${REEL_EDITOR_EXEC}")
-string(REPLACE "\"" "\\\"" REEL_EDITOR_EXEC "${REEL_EDITOR_EXEC}")
-string(REPLACE "`" "\\`" REEL_EDITOR_EXEC "${REEL_EDITOR_EXEC}")
-string(REPLACE "$" "\\$" REEL_EDITOR_EXEC "${REEL_EDITOR_EXEC}")
-string(REPLACE "%" "%%" REEL_EDITOR_EXEC "${REEL_EDITOR_EXEC}")
-configure_file(pkg/reel.desktop.in "${CMAKE_CURRENT_BINARY_DIR}/reel.desktop" @ONLY)
 install(TARGETS reel-editor RUNTIME DESTINATION lib/reel)
-install(FILES "${CMAKE_CURRENT_BINARY_DIR}/reel.desktop" DESTINATION share/applications)
+# Generate the desktop entry at install time so its Exec follows the prefix
+# actually used by `cmake --install --prefix DIR`, not the configure-time one.
+install(SCRIPT cmake/InstallDesktop.cmake)
 install(FILES pkg/reel.svg DESTINATION share/icons/hicolor/scalable/apps)
 foreach(icon_size IN ITEMS 16 32 48 64 128 256 512)
     install(FILES pkg/icons/reel-${icon_size}.png
