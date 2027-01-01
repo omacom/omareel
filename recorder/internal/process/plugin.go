@@ -2,6 +2,7 @@ package process
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,6 +21,13 @@ const CapturePluginName = "reel-capture-exclude"
 // must never be mistaken for the Reel plugin or left loaded beside it.
 const legacyCapturePluginName = "omareel-capture-exclude"
 
+// ErrCapturePluginMissing means no capture plugin build was found on disk.
+var ErrCapturePluginMissing = errors.New("the Reel Hyprland capture plugin is not installed")
+
+// ErrCapturePluginLoad means a capture plugin build exists, but Hyprland
+// refused or failed to load it.
+var ErrCapturePluginLoad = errors.New("the Reel Hyprland capture plugin failed to load")
+
 // EnsureCapturePlugin loads the Hyprland capture plugin when it is available.
 // Hyprland otherwise switches to a software cursor under zoom and bakes it
 // into screen.mp4, so a manual-zoom take needs this plugin.
@@ -36,20 +44,50 @@ func EnsureCapturePlugin(paths platform.Paths) error {
 			legacyCapturePluginName,
 		)
 	}
+	failures := []string{}
 	for _, candidate := range capturePluginCandidates() {
 		if candidate == "" || !platform.IsRegularFile(candidate) {
 			continue
 		}
 		output, err := platform.RunStdoutWithin(2*time.Second, "hyprctl", "plugin", "load", candidate)
-		if err == nil && strings.TrimSpace(output) == "ok" && capturePluginLoaded() {
+		loaded := err == nil && strings.TrimSpace(output) == "ok" && capturePluginLoaded()
+		if loaded {
 			platform.Log(paths, "capture: loaded "+CapturePluginName+" from "+candidate)
 			return nil
 		}
-		platform.Log(paths, "capture: could not load the plugin at "+candidate)
+		reason := capturePluginLoadFailure(output, err, loaded)
+		platform.Log(paths, "capture: could not load the plugin at "+candidate+": "+reason)
+		failures = append(failures, candidate+": "+reason)
+	}
+	if len(failures) > 0 {
+		return fmt.Errorf(
+			"%w: %s; restart Hyprland after an update or rebuild the plugin (scripts/install-capture-plugin)",
+			ErrCapturePluginLoad, strings.Join(failures, "; "),
+		)
 	}
 	return fmt.Errorf(
-		"manual zoom needs the Reel Hyprland capture plugin; build editor/plugin and install it in ~/.local/lib/reel",
+		"%w; build editor/plugin and install it in ~/.local/lib/reel",
+		ErrCapturePluginMissing,
 	)
+}
+
+// capturePluginLoadFailure explains why a plugin build Hyprland was asked to
+// load is not running, keeping hyprctl's reply for the log.
+func capturePluginLoadFailure(output string, err error, loaded bool) string {
+	if err != nil {
+		return err.Error()
+	}
+	output = strings.TrimSpace(output)
+	if output != "" && output != "ok" {
+		return output
+	}
+	if output == "ok" {
+		if loaded {
+			return "the plugin is not listed as loaded"
+		}
+		return "Hyprland did not list the plugin after loading it"
+	}
+	return "hyprctl plugin load returned no confirmation"
 }
 
 // capturePluginNames lists the loaded Hyprland plugins by exact name. The old

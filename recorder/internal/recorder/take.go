@@ -126,7 +126,14 @@ func (s *Service) runTake(ctx context.Context, settings *config.Settings, choice
 	pluginExcludesCursor := pluginErr == nil && process.CapturePluginExcludesCursor()
 	if settings.ManualZoom && pluginErr != nil {
 		s.logf("zoom: %v", pluginErr)
-		s.notify("normal", "Manual zoom is off for this take: the Reel Hyprland capture plugin is not installed.")
+		switch {
+		case errors.Is(pluginErr, process.ErrCapturePluginMissing):
+			s.notify("normal", "Manual zoom is off for this take: the Reel Hyprland capture plugin is not installed.")
+		case errors.Is(pluginErr, process.ErrCapturePluginLoad):
+			s.notify("normal", "Manual zoom is off for this take: the Reel Hyprland capture plugin failed to load; restart Hyprland or see the Reel log.")
+		default:
+			s.notify("normal", "Manual zoom is off for this take: "+pluginErr.Error()+".")
+		}
 		settings.ManualZoom = false
 	}
 	// The compositor's software cursor under zoom is only clean when the

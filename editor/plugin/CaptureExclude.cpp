@@ -21,8 +21,11 @@
 #include <hyprland/src/managers/screenshare/ScreenshareManager.hpp>
 #endif
 #include <algorithm>
+#include <cstdio>
+#include <dlfcn.h>
 #include <sstream>
 #include <stdexcept>
+#include <unistd.h>
 #include <hyprutils/utils/ScopeGuard.hpp>
 #if defined(__aarch64__)
 #include "Arm64Hook.hpp"
@@ -551,6 +554,31 @@ std::string cursorStatus() {
     return std::string{"{\"version\":2,\"visible\":"} + (visible ? "true" : "false")
         + ",\"surface\":" + (hasSurface ? "true" : "false") + "}";
 }
+
+// Hyprland's findFunctionsByName canonicalizes /proc/self/exe before scanning
+// the executable's symbols. After an in-place compositor update the running
+// binary is unlinked, that canonicalization throws, and plugin init fails even
+// though the process is healthy. Scan /proc/<pid>/exe directly instead, which
+// still reads the running image, and resolve each name with dlsym.
+std::vector<SFunctionMatch> findFunctions(const std::string& name) {
+    const auto command = std::format("nm -D -j /proc/{}/exe", getpid());
+    FILE*      pipe    = popen(command.c_str(), "r");
+    if (!pipe)
+        return {};
+    std::vector<SFunctionMatch> matches;
+    char                        line[4096];
+    while (fgets(line, sizeof(line), pipe)) {
+        std::string symbol{line};
+        while (!symbol.empty() && (symbol.back() == '\n' || symbol.back() == '\r'))
+            symbol.pop_back();
+        if (symbol.empty() || symbol.find(name) == std::string::npos)
+            continue;
+        if (void* address = dlsym(nullptr, symbol.c_str()))
+            matches.push_back({address, symbol, ""});
+    }
+    pclose(pipe);
+    return matches;
+}
 }
 
 APICALL EXPORT std::string PLUGIN_API_VERSION() { return HYPRLAND_API_VERSION; }
@@ -559,8 +587,8 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE owner) {
     handle = owner;
     if (HyprlandAPI::getHyprlandVersion(handle).hash != GIT_COMMIT_HASH)
         throw std::runtime_error("reel-capture-exclude: Hyprland commit mismatch; rebuild the plugin");
-    const auto layers = HyprlandAPI::findFunctionsByName(handle, "renderLayer");
-    const auto mirrors = HyprlandAPI::findFunctionsByName(handle, "saveBufferForMirror");
+    const auto layers = findFunctions("renderLayer");
+    const auto mirrors = findFunctions("saveBufferForMirror");
     if (layers.size() != 1 || mirrors.size() != 1)
         throw std::runtime_error("reel-capture-exclude: expected exactly one renderLayer and saveBufferForMirror symbol");
     if (!layerHook.install(layers[0].address, reinterpret_cast<void*>(renderLayer)))
@@ -570,7 +598,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE owner) {
         throw std::runtime_error("reel-capture-exclude: could not hook saveBufferForMirror: " + mirrorHook.error());
     }
 #if REEL_HYPRLAND_MINOR >= 57
-    const auto cursors = HyprlandAPI::findFunctionsByName(handle, "renderSoftwareCursorsFor");
+    const auto cursors = findFunctions("renderSoftwareCursorsFor");
     if (cursors.empty()) {
         layerHook.remove();
         mirrorHook.remove();

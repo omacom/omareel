@@ -1,6 +1,9 @@
 package process
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 func TestParsePluginNamesKeepsTheLegacyPluginDistinct(t *testing.T) {
 	names := parsePluginNames(`[{"name":"omareel-capture-exclude"},{"name":"other"}]`)
@@ -16,6 +19,29 @@ func TestParsePluginNamesKeepsTheLegacyPluginDistinct(t *testing.T) {
 	}
 	if parsePluginNames("text output") != nil {
 		t.Error("non-JSON plugin list was accepted")
+	}
+}
+
+func TestCapturePluginLoadFailureKeepsHyprctlReply(t *testing.T) {
+	loadErr := errors.New("hyprctl: exit status 1: plugin rejected")
+	cases := []struct {
+		name   string
+		output string
+		err    error
+		loaded bool
+		want   string
+	}{
+		{"command error", "", loadErr, false, loadErr.Error()},
+		{"refusal output", "Cannot load plugin: commit mismatch", nil, false, "Cannot load plugin: commit mismatch"},
+		{"ok but not listed", "ok", nil, false, "Hyprland did not list the plugin after loading it"},
+		{"no output", "  ", nil, false, "hyprctl plugin load returned no confirmation"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			if got := capturePluginLoadFailure(test.output, test.err, test.loaded); got != test.want {
+				t.Errorf("capturePluginLoadFailure() = %q, want %q", got, test.want)
+			}
+		})
 	}
 }
 

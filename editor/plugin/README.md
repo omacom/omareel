@@ -119,6 +119,12 @@ symbol match for each hook. Partial installation rolls back; exit unhooks both
 functions. Monitor/layer lists are traversed through weak pointers and visibility
 is checked at draw time. There is no retained per-monitor state.
 
+The plugin looks up the hook targets through `/proc/<pid>/exe` and `dlsym`
+instead of Hyprland's `findFunctionsByName`, which canonicalizes
+`/proc/self/exe` and fails after an in-place compositor update leaves the
+running binary unlinked. A session can still load the plugin until the next
+Hyprland restart.
+
 ```sh
 hyprctl reel-exclude status
 hyprctl reel-exclude cursor
