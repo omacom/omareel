@@ -1,0 +1,32 @@
+# shellcheck shell=bash
+refresh_caches() {
+  command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q
+  command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t -f usr/share/icons/hicolor
+}
+
+notice() {
+  printf '%s\n' \
+    "Reel's editor is installed. Recording and the panel live in the Reel plugin:" \
+    "  omarchy plugin add https://github.com/omacom/reel --enable" \
+    "Use reel for recording/CLI and reel edit to open the editor."
+  if [[ $(uname -m) == aarch64 ]]; then
+    printf '%s\n' \
+      "On aarch64, build the plugin's Go engine from source before recording:" \
+      "  (cd ~/.config/omarchy/plugins/io.github.omacom.reel && scripts/refresh-dist --arch arm64)"
+  fi
+}
+
+post_install() {
+  refresh_caches
+  notice
+  return 0
+}
+
+post_upgrade() {
+  post_install
+}
+
+post_remove() {
+  refresh_caches
+  return 0
+}

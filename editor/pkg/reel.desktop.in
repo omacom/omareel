@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Reel
+Comment=Screen recordings that look great
+Exec="@REEL_EDITOR_EXEC@"
+Icon=reel
+Terminal=false
+Categories=AudioVideo;Recorder;
+StartupNotify=true
+StartupWMClass=reel

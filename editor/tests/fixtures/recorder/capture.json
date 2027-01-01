@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "backend": "gsr",
+  "fps": 60,
+  "quality": "very_high",
+  "resolution": "0x0",
+  "exportQuality": "social",
+  "overlay_exclusion": "plugin",
+  "auto_zoom": true,
+  "width": 2880,
+  "height": 1620,
+  "mode": "monitor",
+  "region": {
+    "x": 0,
+    "y": 0,
+    "w": 2880,
+    "h": 1620
+  },
+  "scale": 1,
+  "monitor": "eDP-2",
+  "first_frame_us": 1000000,
+  "started_us": 1000000,
+  "stopped_us": 5000000,
+  "audio": {
+    "desktop": true,
+    "mic": false,
+    "microphoneDevice": ""
+  },
+  "camera": {
+    "device": "/dev/v4l/by-id/reel-camera",
+    "requestedHeight": 1080,
+    "width": 1280,
+    "height": 720,
+    "fps": 30,
+    "first_frame_us": 1200000,
+    "backend": "ffmpeg-pipe",
+    "rotation": 90,
+    "flipHorizontal": true,
+    "shape": "square",
+    "radius": 22,
+    "size": 0.3375,
+    "position": "bottom-right"
+  }
+}

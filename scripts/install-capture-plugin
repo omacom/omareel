@@ -1,0 +1,56 @@
+#!/bin/bash
+# Build Reel's Hyprland capture plugin against this machine's headers and
+# install it for the recorder. Manual zoom needs the plugin; the editor package
+# ships a build, and this is the plugin-only path from a checkout.
+#
+# Usage: scripts/install-capture-plugin [--prefix=DIR]
+set -euo pipefail
+
+HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+PREFIX="${REEL_CAPTURE_PLUGIN_PREFIX:-$HOME/.local}"
+BUILD="${REEL_CAPTURE_PLUGIN_BUILD:-${XDG_CACHE_HOME:-$HOME/.cache}/reel/capture-plugin}"
+
+for arg in "$@"; do
+  case "$arg" in
+  --prefix=*) PREFIX="${arg#--prefix=}" ;;
+  -h | --help)
+    sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0
+    ;;
+  *)
+    echo "install-capture-plugin: unknown option: $arg" >&2
+    exit 1
+    ;;
+  esac
+done
+
+for tool in cmake ninja pkg-config; do
+  command -v "$tool" >/dev/null 2>&1 || {
+    echo "install-capture-plugin: $tool is missing (omarchy-pkg-add cmake ninja pkgconf)" >&2
+    exit 1
+  }
+done
+
+if ! pkg-config --exists hyprland; then
+  echo "install-capture-plugin: Hyprland headers are missing." >&2
+  echo "  omarchy-pkg-add hyprland" >&2
+  exit 1
+fi
+
+if [[ ! -f "$HERE/editor/plugin/CaptureExclude.cpp" ]]; then
+  echo "install-capture-plugin: run this from a Reel checkout (editor/plugin is missing)" >&2
+  echo "  The installed plugin cannot build it; use: omarchy-pkg-add reel" >&2
+  exit 1
+fi
+
+cmake -S "$HERE/editor/plugin" -B "$BUILD" -G Ninja
+cmake --build "$BUILD"
+cmake --install "$BUILD" --prefix "$PREFIX"
+
+installed="$PREFIX/lib/reel/reel-capture-exclude.so"
+if [[ ! -f "$installed" ]]; then
+  echo "install-capture-plugin: the build did not install $installed" >&2
+  exit 1
+fi
+echo "Installed $installed"
+echo "Hyprland loads it on the next manual-zoom take."

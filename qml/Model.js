@@ -1,0 +1,1032 @@
+.pragma library
+
+// Pure helpers for Reel. The panel and the background service both import
+// this file, so nothing here touches QML objects or the filesystem.
+
+function emptyState() {
+  return { status: "idle", elapsed: 0, active: false }
+}
+
+// A clipboard can carry arbitrary text. The name fields only accept one
+// printable line that fits in the field; anything else is refused before it is
+// inserted.
+function pasteText(raw, maxChars) {
+  var text = String(raw === undefined || raw === null ? "" : raw)
+  var limit = Math.max(1, Math.floor(Number(maxChars) || 1))
+  if (text === "") return { ok: true, text: "", error: "" }
+  if (/[\u0000-\u001f\u007f]/.test(text)) {
+    return { ok: false, text: "", error: "Paste has a line break or control character." }
+  }
+  if (text.length > limit) {
+    return { ok: false, text: "", error: "Paste is longer than " + limit + " characters." }
+  }
+  return { ok: true, text: text, error: "" }
+}
+
+function object(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {}
+}
+
+// Arrays that cross the QML/C++ boundary can arrive as a list-like object
+// rather than a JS Array. Copy them so indexOf and friends keep working.
+function list(value) {
+  if (Array.isArray(value)) return value
+  if (value && typeof value === "object" && typeof value.length === "number") {
+    var out = []
+    for (var i = 0; i < value.length; i++) out.push(value[i])
+    return out
+  }
+  return []
+}
+
+function parseState(text) {
+  var raw = object(JSON.parse(String(text || "{}") || "{}"))
+  // Old builds stopped at a preflight state; treat it as idle now.
+  if (!raw.status || raw.status === "ready") raw.status = "idle"
+  return raw
+}
+
+function parseStateSafe(text) {
+  try {
+    return parseState(text)
+  } catch (e) {
+    return emptyState()
+  }
+}
+
+function parseRecent(text) {
+  try {
+    var payload = object(JSON.parse(String(text || "{}") || "{}"))
+    var rows = list(payload.recordings)
+    var clean = []
+    for (var i = 0; i < rows.length; i++) {
+      var row = object(rows[i])
+      if (typeof row.path === "string" && row.path.length > 0) clean.push(row)
+    }
+    return clean
+  } catch (e) {
+    return []
+  }
+}
+
+function number(value, fallback) {
+  var n = Number(value)
+  return isFinite(n) ? n : (fallback || 0)
+}
+
+function status(state) {
+  return String(object(state).status || "idle")
+}
+
+function isActive(state) {
+  var s = status(state)
+  return s === "recording" || s === "paused"
+}
+
+// Save jobs are independent of the recording state. A new take may run while
+// any number of earlier takes are still being written.
+function saves(state) {
+  var jobs = list(object(state).saves)
+  var clean = []
+  for (var i = 0; i < jobs.length; i++) {
+    var job = object(jobs[i])
+    var file = String(job.file || "")
+    var output = String(job.output || "")
+    if (file === "" && output === "") continue
+    clean.push({
+      id: String(job.id || ""),
+      kind: String(job.kind || "save"),
+      preset: String(job.preset || ""),
+      file: file,
+      output: output,
+      startedAt: number(job.startedAt, 0)
+    })
+  }
+  return clean
+}
+
+function isSaving(state) {
+  return saves(state).length > 0 || status(state) === "finalizing"
+}
+
+function isBusy(state) {
+  var s = status(state)
+  return s === "starting" || s === "recording" || s === "paused" || s === "finalizing"
+}
+
+function elapsed(state, tick) {
+  // `tick` is read only so QML re-evaluates this once a second while the
+  // service's clock runs.
+  tick = tick || 0
+  var s = object(state)
+  var now = Math.floor(Date.now() / 1000)
+  var started = number(s.startedAt, now)
+  var pausedTotal = number(s.pausedTotal, 0)
+  var value
+  if (status(s) === "paused") value = number(s.pausedAt, now) - started - pausedTotal
+  else value = now - started - pausedTotal
+  return Math.max(0, Math.floor(value))
+}
+
+function pad(value) {
+  var n = Math.floor(number(value, 0))
+  return n < 10 ? "0" + n : String(n)
+}
+
+function clock(seconds) {
+  var total = Math.max(0, Math.floor(number(seconds, 0)))
+  var hours = Math.floor(total / 3600)
+  var minutes = Math.floor((total % 3600) / 60)
+  var secs = total % 60
+  return hours > 0 ? hours + ":" + pad(minutes) + ":" + pad(secs) : minutes + ":" + pad(secs)
+}
+
+function duration(seconds) {
+  var total = Math.max(0, Math.floor(number(seconds, 0)))
+  var hours = Math.floor(total / 3600)
+  var minutes = Math.floor((total % 3600) / 60)
+  var secs = total % 60
+  return hours > 0 ? hours + ":" + pad(minutes) + ":" + pad(secs) : minutes + ":" + pad(secs)
+}
+
+// Replay buffer length: a preset word ("15", "30", "60", ...), "custom", or the
+// stored seconds. The engine clamps to 2–3600; mirror it so the panel never
+// shows a value the buffer will reject.
+function replaySeconds(value, custom) {
+  var raw = String(value === undefined || value === null ? "" : value)
+  var seconds = raw === "custom" ? number(custom, 30) : number(raw, 30)
+  seconds = Math.floor(seconds)
+  if (!isFinite(seconds) || seconds <= 0) seconds = 30
+  return Math.min(3600, Math.max(2, seconds))
+}
+
+function replayLengthLabel(value, custom) {
+  var seconds = replaySeconds(value, custom)
+  if (seconds >= 60 && seconds % 60 === 0) return (seconds / 60) + "m"
+  return seconds + "s"
+}
+
+// replayFramesValue maps the stored buffer frame rate onto the row's choices.
+// Zero is "default": the buffer follows the recording frame rate, so a stored 0
+// must not be shown as a number. Anything the engine does not accept is treated
+// as default rather than displayed as a value it would reject.
+function replayFramesValue(raw) {
+  var fps = number(raw, 0)
+  if (fps === 30 || fps === 60 || fps === 120) return String(fps)
+  return "default"
+}
+
+// replayFramesNumber is the resolved rate to hand the engine for a row choice.
+// The panel sends the number rather than "default" so the start that follows a
+// setting change cannot read a config file the write has not reached yet.
+function replayFramesNumber(choice, recordingFps) {
+  if (choice === "default") return number(recordingFps, 60)
+  return number(choice, 30)
+}
+
+// replayFramesLabel is the row's value. Default shows the rate it resolves to
+// so the user can see the buffer is not silently pinned.
+function replayFramesLabel(choice, recordingFps) {
+  if (choice === "default") return "Default (" + replayFramesNumber(choice, recordingFps) + " fps)"
+  return choice + " fps"
+}
+
+// parseReplaySeconds is the custom-length field. Only a bare whole number is
+// accepted; the range is the one the panel advertises.
+function parseReplaySeconds(text) {
+  var raw = String(text === undefined || text === null ? "" : text).trim()
+  if (raw === "" || !/^\d+$/.test(raw)) return { ok: false, value: 0, error: "Enter whole seconds." }
+  var seconds = Math.floor(Number(raw))
+  if (seconds < 2 || seconds > 3600) return { ok: false, value: seconds, error: "Use 2–3600 seconds." }
+  return { ok: true, value: seconds, error: "" }
+}
+
+function bytes(value) {
+  var n = Math.max(0, number(value, 0))
+  if (n < 1024) return Math.round(n) + " B"
+  var units = ["KB", "MB", "GB", "TB"]
+  var index = -1
+  do {
+    n /= 1024
+    index++
+  } while (n >= 1024 && index < units.length - 1)
+  return (n >= 10 ? Math.round(n) : n.toFixed(1)) + " " + units[index]
+}
+
+function relative(epoch) {
+  var then = number(epoch, 0)
+  if (then <= 0) return ""
+  var seconds = Math.max(0, Math.floor(Date.now() / 1000) - then)
+  if (seconds < 60) return "just now"
+  if (seconds < 3600) return Math.floor(seconds / 60) + "m ago"
+  if (seconds < 86400) return Math.floor(seconds / 3600) + "h ago"
+  if (seconds < 604800) return Math.floor(seconds / 86400) + "d ago"
+  return Math.floor(seconds / 604800) + "w ago"
+}
+
+function baseName(path) {
+  var value = String(path || "")
+  var slash = value.lastIndexOf("/")
+  return slash >= 0 ? value.slice(slash + 1) : value
+}
+
+function shortPath(path, home) {
+  var value = String(path || "")
+  var base = String(home || "")
+  if (base && value === base) return "~"
+  if (base && value.indexOf(base + "/") === 0) return "~" + value.slice(base.length)
+  return value
+}
+
+function takeTitle(row) {
+  var path = String(object(row).path || "")
+  if (isBundle(path)) return takeStem(path) || "Recording"
+  var name = baseName(path)
+  return name || "Recording"
+}
+
+// The editable part of a take name: the file name without its extension.
+function takeStem(path) {
+  var name = baseName(path)
+  var dot = name.lastIndexOf(".")
+  return dot > 0 ? name.slice(0, dot) : name
+}
+
+// The path a rename would publish. Mirrors the engine so the row can update
+// before the disk rename finishes; the engine remains the authority.
+function renamedPath(path, name) {
+  var value = String(path || "")
+  var wanted = String(name || "").trim()
+  if (value === "" || wanted === "") return value
+  var base = baseName(value)
+  var dot = base.lastIndexOf(".")
+  var suffix = dot > 0 ? base.slice(dot) : ""
+  var stem = wanted
+  if (suffix !== "" && stem.length > suffix.length
+      && stem.slice(-suffix.length).toLowerCase() === suffix.toLowerCase())
+    stem = stem.slice(0, -suffix.length)
+  var slash = value.lastIndexOf("/")
+  return (slash >= 0 ? value.slice(0, slash + 1) : "") + stem + suffix
+}
+
+// A shallow row copy for an optimistic rename; the real path stays available
+// until the refreshed history replaces it.
+function withPath(row, path) {
+  var source = object(row)
+  var copy = {}
+  for (var key in source) copy[key] = source[key]
+  copy.path = String(path || "")
+  return copy
+}
+
+function renderCount(row) {
+  return list(object(row).renders).length
+}
+
+// The primary rendered output a bundle row plays or carries.
+function primaryRender(row) {
+  var renders = list(object(row).renders)
+  return renders.length > 0 ? String(object(renders[0]).path || "") : ""
+}
+
+// The shareable video file a take row carries. Rendered output wins; an
+// unrendered bundle has none, so sharing and dragging can ask the user to render
+// it instead of sending the raw capture silently.
+function takeFile(row) {
+  var r = object(row)
+  var video = String(r.video || "")
+  if (video !== "") return video
+  if (r.bundle === true) return primaryRender(r)
+  return String(r.path || "")
+}
+
+// Render format tags carried by a bundle row, in first-seen order. A format
+// repeated by several renders shows its count (`MP4 ×2`). The rendered files
+// stay attached to the row in `renders`; they are not history rows of their
+// own.
+function renderFormats(row) {
+  var renderList = list(object(row).renders)
+  var counts = {}
+  var order = []
+  for (var i = 0; i < renderList.length; i++) {
+    var path = String(object(renderList[i]).path || "")
+    var dot = path.lastIndexOf(".")
+    if (dot <= 0) continue
+    var ext = path.slice(dot + 1).toUpperCase()
+    if (ext !== "MP4" && ext !== "GIF" && ext !== "MKV") continue
+    if (!counts[ext]) {
+      counts[ext] = 0
+      order.push(ext)
+    }
+    counts[ext]++
+  }
+  var formats = []
+  for (var j = 0; j < order.length; j++) {
+    var key = order[j]
+    formats.push(counts[key] > 1 ? key + " ×" + counts[key] : key)
+  }
+  return formats
+}
+
+// Changed shell-widget settings compared with the previous snapshot, excluding
+// the entry id. Returns null when nothing changed so the caller does not write
+// a redundant config update.
+function settingsPatch(previous, next) {
+  var before = object(previous)
+  var after = object(next)
+  var patch = {}
+  var changed = false
+  for (var key in after) {
+    if (key === "id") continue
+    if (before[key] === after[key]) continue
+    patch[key] = after[key]
+    changed = true
+  }
+  return changed ? patch : null
+}
+
+// History rows in display order: one row per top-level take. Rendered outputs
+// remain attached to their bundle in `renders` instead of becoming rows of
+// their own. Pending trash hides the top-level row and optimistic renames apply
+// to it while the engine catches up on disk.
+function visibleRecents(rows, pendingTrash, pendingRenames) {
+  var items = Array.isArray(rows) ? rows : []
+  var trash = object(pendingTrash)
+  var renamed = object(pendingRenames)
+  var flat = []
+  for (var i = 0; i < items.length; i++) {
+    var row = object(items[i])
+    var path = String(row.path || "")
+    if (path === "" || trash[path]) continue
+    row = withPath(row, renamed[path] ? renamed[path] : path)
+    flat.push(row)
+  }
+  return flat
+}
+
+// A take still in the save pass is listed before it has a final name: the state
+// points at the hidden capture file, so show the name it will be published as.
+function publishedPath(path) {
+  return String(path || "").replace(/\.capture(\.[^.]+)$/, "$1")
+}
+
+// The saving placeholder is released only once the refreshed history really
+// carries the finished take. A changed row count is not proof: a refresh can
+// land while the take is still missing, and dropping the placeholder then
+// leaves a gap before the row appears. Compare the published path instead.
+function savingLanded(rows, path) {
+  var wanted = String(path || "")
+  if (wanted === "") return false
+  var items = list(rows)
+  for (var i = 0; i < items.length; i++) {
+    if (String(object(items[i]).path || "") === wanted) return true
+  }
+  return false
+}
+
+function savingTitle(path) {
+  var name = baseName(publishedPath(path))
+  return name !== "" ? name : "Saving take"
+}
+
+function takeMeta(row, tick) {
+  // `tick` is read only so QML re-evaluates the relative time while the
+  // history page is open; it carries no value of its own.
+  tick = tick || 0
+  var r = object(row)
+  var parts = []
+  if (number(r.duration, 0) > 0) parts.push(duration(r.duration))
+  if (number(r.size, 0) > 0) parts.push(bytes(r.size))
+  var when = relative(r.mtime || r.finishedAt || 0)
+  if (when) parts.push(when)
+  return parts.join(" · ")
+}
+
+// The panel's single-key shortcuts are Latin letters. On a Cyrillic, Greek,
+// Hebrew or Arabic layout the same physical key types another script, so the
+// shortcut would never fire. For a non-ASCII character typed on a letter key,
+// return the US QWERTY letter at that position instead, keeping its case. A
+// key that already types ASCII (any Latin layout, Dvorak and AZERTY included)
+// keeps its own text. Keycodes are xkb's: the evdev code plus 8.
+var QWERTY_LETTER_ROWS = [[24, "qwertyuiop"], [38, "asdfghjkl"], [52, "zxcvbnm"]]
+
+function shortcutText(text, scanCode) {
+  var raw = String(text || "")
+  if (raw.length !== 1 || raw.charCodeAt(0) < 0x80) return raw
+  for (var i = 0; i < QWERTY_LETTER_ROWS.length; i++) {
+    var offset = Number(scanCode) - QWERTY_LETTER_ROWS[i][0]
+    var letters = QWERTY_LETTER_ROWS[i][1]
+    if (offset >= 0 && offset < letters.length) {
+      var latin = letters.charAt(offset)
+      return raw !== raw.toLowerCase() ? latin.toUpperCase() : latin
+    }
+  }
+  return raw
+}
+
+function truthy(value) {
+  if (value === true || value === 1) return true
+  var text = String(value === undefined || value === null ? "" : value).toLowerCase()
+  return text === "true" || text === "on" || text === "yes" || text === "1" || text === "enabled"
+}
+
+function cycle(list, current, direction) {
+  if (!Array.isArray(list) || list.length === 0) return current
+  var index = list.indexOf(current)
+  if (index < 0) index = 0
+  var step = direction < 0 ? -1 : 1
+  return list[(index + step + list.length) % list.length]
+}
+
+function clamp(value, low, high) {
+  return Math.max(low, Math.min(high, value))
+}
+
+// Derive internal chip/badge radii from Hyprland's cornerRadius so 0px mode
+// stays sharply machined while rounded mode scales proportionally.
+function scaledRadius(cornerRadius, maxRadius) {
+  var r = Number(cornerRadius)
+  if (!isFinite(r) || r <= 0) return 0
+  var cap = Math.max(0, Number(maxRadius) || 0)
+  if (cap <= 0) return 0
+  return Math.min(cap, Math.max(1, Math.round(r * 0.5)))
+}
+
+// Derive pill/toggle radii from cornerRadius: 0 when sharp, full half-height
+// pill once cornerRadius reaches 6px, and smooth intermediate rounding in between.
+function pillRadius(cornerRadius, height) {
+  var r = Number(cornerRadius)
+  if (!isFinite(r) || r <= 0) return 0
+  var half = Math.floor(Math.max(0, Number(height) || 0) / 2)
+  if (half <= 0) return 0
+  return r >= 6 ? half : Math.min(half, Math.max(1, Math.round(r)))
+}
+
+// Group a flat row array into section cards while preserving each row's
+// original flat index so keyboard cursor indices stay exact.
+function groupBySection(rows) {
+  var list = Array.isArray(rows) ? rows : []
+  var groups = []
+  var current = null
+  for (var i = 0; i < list.length; i++) {
+    var row = object(list[i])
+    var sectionName = row.section !== undefined && String(row.section) !== ""
+      ? String(row.section) : ""
+    if (!current || (sectionName !== "" && sectionName !== current.section)) {
+      current = { section: sectionName, rows: [] }
+      groups.push(current)
+    }
+    var item = {}
+    for (var key in row) item[key] = row[key]
+    item.flatIndex = i
+    current.rows.push(item)
+  }
+  return groups
+}
+
+// Find the next selectable row index in `delta` direction (-1 or +1),
+// skipping any row whose key is marked disabled in `disabledKeys`.
+// Returns -1 when no enabled row exists in that direction.
+function nextEnabledIndex(rows, current, delta, disabledKeys) {
+  var list = Array.isArray(rows) ? rows : []
+  var disabled = object(disabledKeys)
+  var step = delta < 0 ? -1 : 1
+  for (var i = current + step; i >= 0 && i < list.length; i += step) {
+    var row = object(list[i])
+    var key = String(row.key || "")
+    if (!disabled[key]) return i
+  }
+  return -1
+}
+
+// ---------- capture preview geometry -------------------------------------
+
+// The picker and the compositor both speak logical desktop coordinates.
+// ScreencopyView reports the output's physical buffer separately, so keep the
+// two spaces apart: geometry below is logical, sourceSize is physical.
+
+function parseTarget(target) {
+  var value = String(target || "")
+  if (value === "portal") return { kind: "portal", target: value }
+  if (value.indexOf("monitor:") === 0) {
+    var name = value.slice(8)
+    return name === "" ? null : { kind: "monitor", target: value, name: name }
+  }
+  var match = /^region:(\d+)x(\d+)\+(-?\d+)\+(-?\d+)$/.exec(value)
+  if (!match) return null
+  var width = Number(match[1])
+  var height = Number(match[2])
+  var x = Number(match[3])
+  var y = Number(match[4])
+  if (!(width > 0) || !(height > 0)) return null
+  return { kind: "region", target: value, x: x, y: y, width: width, height: height }
+}
+
+function screenRect(screen) {
+  if (!screen) return null
+  var x = Number(screen.x)
+  var y = Number(screen.y)
+  var width = Number(screen.width)
+  var height = Number(screen.height)
+  if (!isFinite(x) || !isFinite(y) || !(width > 0) || !(height > 0)) return null
+  return {
+    name: String(screen.name || ""),
+    x: x,
+    y: y,
+    width: width,
+    height: height,
+    object: screen
+  }
+}
+
+function screenRects(screens) {
+  var out = []
+  // Quickshell.screens is an array-like model, not a JavaScript Array.
+  var list = screens && typeof screens.length === "number" ? screens : []
+  for (var i = 0; i < list.length; i++) {
+    var rect = screenRect(list[i])
+    if (rect) out.push(rect)
+  }
+  return out
+}
+
+function screenNamed(screens, name) {
+  var list = screenRects(screens)
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].name === String(name || "")) return list[i]
+  }
+  return null
+}
+
+function rectContains(outer, inner) {
+  return !!outer && !!inner
+    && inner.x >= outer.x
+    && inner.y >= outer.y
+    && inner.x + inner.width <= outer.x + outer.width
+    && inner.y + inner.height <= outer.y + outer.height
+}
+
+function rectIntersection(a, b) {
+  if (!a || !b) return null
+  var left = Math.max(a.x, b.x)
+  var top = Math.max(a.y, b.y)
+  var right = Math.min(a.x + a.width, b.x + b.width)
+  var bottom = Math.min(a.y + a.height, b.y + b.height)
+  if (right <= left || bottom <= top) return null
+  return { x: left, y: top, width: right - left, height: bottom - top }
+}
+
+function screensIntersecting(screens, area) {
+  var out = []
+  var list = screenRects(screens)
+  for (var i = 0; i < list.length; i++) {
+    if (rectIntersection(list[i], area)) out.push(list[i])
+  }
+  return out
+}
+
+function screenContaining(screens, area) {
+  var list = screenRects(screens)
+  for (var i = 0; i < list.length; i++) {
+    if (rectContains(list[i], area)) return list[i]
+  }
+  return null
+}
+
+function unavailablePlan(target, kind, title, area, reason) {
+  return {
+    mode: "capture",
+    kind: String(kind || ""),
+    target: String(target || ""),
+    title: title,
+    area: area || null,
+    screenRect: null,
+    source: null,
+    unavailable: true,
+    reason: reason
+  }
+}
+
+// Resolve the saved recording target against the screens that are connected
+// now. A region that is not wholly inside one screen cannot be represented by
+// a single source, so it is refused instead of being silently clamped.
+function capturePlan(target, screens, kind) {
+  var value = String(target || "")
+  var parsed = parseTarget(value)
+  if (!parsed) {
+    return unavailablePlan(value, kind, "Capture target", null,
+      "The saved target is malformed. Choose the target again.")
+  }
+  if (parsed.kind === "portal") {
+    return unavailablePlan(value, kind || "portal", "Portal capture", null,
+      "Portal capture is chosen in the system picker. An exact live preview is unavailable.")
+  }
+  if (parsed.kind === "monitor") {
+    var monitor = screenNamed(screens, parsed.name)
+    if (!monitor) {
+      return unavailablePlan(value, kind || "monitor", parsed.name, null,
+        parsed.name + " is not connected. Choose another monitor.")
+    }
+    return {
+      mode: "capture",
+      kind: kind || "monitor",
+      target: value,
+      title: monitor.name,
+      area: { x: monitor.x, y: monitor.y, width: monitor.width, height: monitor.height },
+      screenRect: monitor,
+      source: monitor.object,
+      unavailable: false,
+      reason: ""
+    }
+  }
+
+  var area = { x: parsed.x, y: parsed.y, width: parsed.width, height: parsed.height }
+  var title = kind === "window" ? "Window area" : "Selected area"
+  var containing = screenContaining(screens, area)
+  if (containing) {
+    return {
+      mode: "capture",
+      kind: kind || "region",
+      target: value,
+      title: title,
+      area: area,
+      screenRect: containing,
+      source: containing.object,
+      unavailable: false,
+      reason: ""
+    }
+  }
+
+  var hits = screensIntersecting(screens, area)
+  if (hits.length > 1) {
+    return unavailablePlan(value, kind, title, area,
+      "Selection crosses monitor boundaries. An exact live preview is unavailable.")
+  }
+  if (hits.length === 1) {
+    return unavailablePlan(value, kind, title, area,
+      "Selection extends beyond " + hits[0].name + ". An exact live preview is unavailable.")
+  }
+  return unavailablePlan(value, kind, title, area,
+    "Selected area is not on a connected monitor.")
+}
+
+function idlePlan(screens, focusedName) {
+  var monitor = screenNamed(screens, focusedName)
+  if (!monitor) {
+    var list = screenRects(screens)
+    monitor = list.length > 0 ? list[0] : null
+  }
+  if (!monitor) {
+    return {
+      mode: "idle",
+      kind: "monitor",
+      target: "",
+      title: "Full monitor preview",
+      area: null,
+      screenRect: null,
+      source: null,
+      unavailable: true,
+      reason: "No connected monitor is available for a preview."
+    }
+  }
+  return {
+    mode: "idle",
+    kind: "monitor",
+    target: "",
+    title: "Full monitor preview",
+    area: { x: monitor.x, y: monitor.y, width: monitor.width, height: monitor.height },
+    screenRect: monitor,
+    source: monitor.object,
+    unavailable: false,
+    reason: ""
+  }
+}
+
+function fitPreview(width, height, maxWidth, maxHeight) {
+  var w = Number(width)
+  var h = Number(height)
+  var maxW = Number(maxWidth)
+  var maxH = Number(maxHeight)
+  if (!(w > 0) || !(h > 0) || !(maxW > 0) || !(maxH > 0)) return null
+  var scale = Math.min(maxW / w, maxH / h)
+  if (!isFinite(scale) || !(scale > 0)) return null
+  return { width: w * scale, height: h * scale, scale: scale }
+}
+
+// Fit the selected rectangle into the panel, then place the full source screen
+// behind it. Both use the same scale, so the viewport is an exact crop rather
+// than a stretched image.
+function previewLayout(plan, maxWidth, maxHeight) {
+  var p = object(plan)
+  var area = p.area
+  var hasArea = !!area && Number(area.width) > 0 && Number(area.height) > 0
+  if (!hasArea) {
+    var empty = fitPreview(16, 9, maxWidth, maxHeight)
+    if (!empty) return null
+    return {
+      frameWidth: empty.width,
+      frameHeight: empty.height,
+      scale: empty.scale,
+      sourceX: 0,
+      sourceY: 0,
+      sourceWidth: 0,
+      sourceHeight: 0,
+      hasSource: false
+    }
+  }
+
+  var fit = fitPreview(area.width, area.height, maxWidth, maxHeight)
+  if (!fit) return null
+  var screen = p.screenRect
+  var hasSource = !!screen && !!p.source
+  var layout = {
+    frameWidth: fit.width,
+    frameHeight: fit.height,
+    scale: fit.scale,
+    sourceX: 0,
+    sourceY: 0,
+    sourceWidth: 0,
+    sourceHeight: 0,
+    hasSource: hasSource
+  }
+  if (hasSource) {
+    layout.sourceX = (screen.x - area.x) * fit.scale
+    layout.sourceY = (screen.y - area.y) * fit.scale
+    layout.sourceWidth = screen.width * fit.scale
+    layout.sourceHeight = screen.height * fit.scale
+  }
+  return layout
+}
+
+function span(start, end, scale) {
+  return Math.max(0, Math.round(end * scale) - Math.round(start * scale))
+}
+
+// Dimensions the compositor will encode for the selected rectangle. The only
+// reliable source is the real buffer size: Qt's devicePixelRatio can differ
+// from the compositor's fractional scale, so never guess from it.
+function captureSize(plan, sourceSize) {
+  var p = object(plan)
+  var area = p.area
+  var screen = p.screenRect
+  if (!area || !screen) return null
+
+  var sourceWidth = Number(sourceSize && sourceSize.width)
+  var sourceHeight = Number(sourceSize && sourceSize.height)
+  if (!(sourceWidth > 0) || !(sourceHeight > 0)) return null
+  var scaleX = sourceWidth / screen.width
+  var scaleY = sourceHeight / screen.height
+
+  var left = area.x - screen.x
+  var top = area.y - screen.y
+  return {
+    width: span(left, left + area.width, scaleX),
+    height: span(top, top + area.height, scaleY)
+  }
+}
+
+// A bundle is a directory the editor opens. Legacy omareel/omarecord
+// directories stay readable after the rename.
+function isBundle(path) {
+  var value = String(path || "").replace(/\/+$/, "")
+  return /\.(reel|omareel|omarecord)$/.test(value)
+}
+
+// A bundle without a rendered export is shown as Not rendered in history; the
+// take still opens in the editor, where it can be rendered/exported.
+function needsRender(row) {
+  var r = object(row)
+  var path = String(r.path || "")
+  return isBundle(path)
+    && String(r.video || "") === ""
+    && list(r.renders).length === 0
+}
+
+// Enter plays a rendered take. `reel play` chooses the rendered export beside a
+// bundle when one exists; unrendered bundles are routed to the editor first.
+function playCommand(path) {
+  var value = String(path || "")
+  if (value === "") return []
+  return ["reel", "play", value]
+}
+
+// Share a take's video directly through Omarchy's LocalSend integration.
+function shareCommand(path) {
+  var value = String(path || "")
+  if (value === "") return []
+  return ["omarchy", "share", "file", value]
+}
+
+// `reel webcams --json` answers { "cameras": [ { id, path, label } ] }. `id`
+// is the stable /dev/v4l/by-id link, `path` the /dev/videoN node it points at
+// today. A camera without a label falls back to its id so a row never renders
+// empty.
+function parseCameras(text) {
+    var raw = String(text || "").trim()
+    if (raw === "") return []
+    var parsed
+    try {
+        parsed = JSON.parse(raw)
+    } catch (e) {
+        return []
+    }
+    var list = parsed && parsed.cameras
+    if (!list || list.length === undefined) return []
+    var cameras = []
+    for (var i = 0; i < list.length; i++) {
+        var id = String((list[i] && list[i].id) || "")
+        if (id === "") continue
+        cameras.push({
+            id: id,
+            path: String((list[i] && list[i].path) || ""),
+            label: String((list[i] && list[i].label) || "") || id
+        })
+    }
+    return cameras
+}
+
+function findCamera(cameras, value) {
+    for (var i = 0; i < cameras.length; i++)
+        if (cameras[i].id === value || (cameras[i].path !== "" && cameras[i].path === value))
+            return cameras[i]
+    return null
+}
+
+// What the Webcam device row cycles: Auto, then every connected camera. The
+// stored value always stays on the list, so an unplugged camera is still
+// selected (and comes back when plugged in) instead of being overwritten, and
+// a node stored by an older config stands in for the camera it points at.
+function cameraChoices(cameras, current) {
+    var value = String(current || "")
+    var choices = [""]
+    var matched = false
+    for (var i = 0; i < cameras.length; i++) {
+        var camera = cameras[i]
+        if (value !== "" && (camera.id === value || camera.path === value)) {
+            choices.push(value)
+            matched = true
+        } else {
+            choices.push(camera.id)
+        }
+    }
+    if (value !== "" && !matched) choices.push(value)
+    return choices
+}
+
+// "usb-Insta360_Insta360_Link_2C_Pro-video-index0" reads as
+// "Insta360 Insta360 Link 2C Pro" once the udev decoration is gone.
+function cameraNameFromId(value) {
+    var text = String(value || "")
+    var name = text.slice(text.lastIndexOf("/") + 1)
+    if (text.indexOf("/by-id/") < 0) return text
+    name = name.replace(/^usb-/, "").replace(/-video-index\d+$/, "").replace(/_+/g, " ").trim()
+    return name || text
+}
+
+function cameraLabel(cameras, value) {
+    var text = String(value || "")
+    if (text === "") return "Auto"
+    var camera = findCamera(cameras, text)
+    if (camera) return camera.label
+    return cameraNameFromId(text) + " (unplugged)"
+}
+
+// The filesystem path behind a local file URL, as Qt.resolvedUrl gives it.
+// A plugin's helper scripts live beside its QML, both in an installed plugin
+// and in a development checkout, so callers resolve them from their own file
+// instead of assuming the install location.
+function localPath(url) {
+  var text = String(url || "")
+  if (text.indexOf("file://") === 0) text = text.slice(7)
+  try { text = decodeURIComponent(text) } catch (e) {}
+  return text.replace(/\/+$/, "")
+}
+
+// `$XDG_RUNTIME_DIR/reel/webcam-preview.json`, written by the recorder while
+// the live webcam preview is on. It must point at this machine's loopback
+// stream and carry a finite recorded rectangle; anything else hides the
+// bubble rather than drawing a stale overlay.
+function parseWebcamPreview(text) {
+  try {
+    var raw = object(JSON.parse(String(text || "{}") || "{}"))
+    var url = String(raw.url || "")
+    if (url.indexOf("http://127.0.0.1:") !== 0) return null
+    var target = object(raw.target)
+    var x = Number(target.x)
+    var y = Number(target.y)
+    var width = Number(target.width)
+    var height = Number(target.height)
+    if (!isFinite(x) || !isFinite(y) || !isFinite(width) || !isFinite(height)
+        || width <= 0 || height <= 0) return null
+    var shape = String(raw.shape || "round")
+    if (shape !== "round" && shape !== "square" && shape !== "rectangle") shape = "round"
+    var rotation = Number(raw.rotation)
+    if (rotation !== 90 && rotation !== 180 && rotation !== 270) rotation = 0
+    var size = Number(raw.size)
+    if (!isFinite(size) || size <= 0) size = 0.25
+    var radius = Number(raw.radius)
+    if (!isFinite(radius) || radius <= 0) radius = 16
+    var sourceWidth = Number(raw.width)
+    if (!isFinite(sourceWidth) || sourceWidth <= 0) sourceWidth = 1920
+    var sourceHeight = Number(raw.height)
+    if (!isFinite(sourceHeight) || sourceHeight <= 0) sourceHeight = 1080
+    var position = String(raw.position || "bottom-right")
+    if (position !== "top-left" && position !== "top-right"
+        && position !== "bottom-left" && position !== "bottom-right") {
+      position = "bottom-right"
+    }
+    return {
+      url: url,
+      monitor: String(raw.monitor || ""),
+      target: { x: x, y: y, width: width, height: height },
+      size: size,
+      shape: shape,
+      radius: radius,
+      rotation: rotation,
+      flipHorizontal: raw.flipHorizontal === true,
+      sourceWidth: sourceWidth,
+      sourceHeight: sourceHeight,
+      position: position
+    }
+  } catch (e) {
+    return null
+  }
+}
+
+// The editor CameraOverlay's default bubble geometry (size, offset, border,
+// shadow, shrink-while-zoomed) for a preview target rectangle. The live
+// layer bubble and the editor canvas therefore agree on position and shape.
+function webcamGeometry(preview, zoomScale) {
+  var p = object(preview || ({}))
+  var target = object(p.target)
+  var outputWidth = Number(target.width)
+  if (!isFinite(outputWidth) || outputWidth <= 0) outputWidth = 1440
+  var outputHeight = Number(target.height)
+  if (!isFinite(outputHeight) || outputHeight <= 0) outputHeight = 810
+  var shape = String(p.shape || "round")
+  if (shape !== "round" && shape !== "square" && shape !== "rectangle") shape = "round"
+  var rotation = Number(p.rotation)
+  if (rotation !== 90 && rotation !== 180 && rotation !== 270) rotation = 0
+  var sizeSetting = Number(p.size)
+  if (!isFinite(sizeSetting) || sizeSetting <= 0) sizeSetting = 0.25
+  var cornerSetting = Number(p.radius)
+  if (!isFinite(cornerSetting) || cornerSetting <= 0) cornerSetting = 16
+  var sourceWidth = Number(p.sourceWidth)
+  if (!isFinite(sourceWidth) || sourceWidth <= 0) sourceWidth = 1920
+  var sourceHeight = Number(p.sourceHeight)
+  if (!isFinite(sourceHeight) || sourceHeight <= 0) sourceHeight = 1080
+  var position = String(p.position || "bottom-right")
+  if (position !== "top-left" && position !== "top-right"
+      && position !== "bottom-left" && position !== "bottom-right") {
+    position = "bottom-right"
+  }
+  var zoom = Number(zoomScale)
+  if (!isFinite(zoom) || zoom < 1) zoom = 1
+  if (zoom > 4) zoom = 4
+  var squareCrop = shape !== "rectangle"
+  var quarterTurn = rotation === 90 || rotation === 270
+  var sourceAspect = sourceWidth / Math.max(1, sourceHeight)
+  var targetAspect = squareCrop ? 1 : (quarterTurn ? 1 / sourceAspect : sourceAspect)
+  var zoomProgress = Math.max(0, Math.min(1, (zoom - 1.05) / 0.1))
+  var zoomMultiplier = 1 - (1 - 0.7) * zoomProgress
+  var bubbleHeight = outputHeight * sizeSetting * zoomMultiplier
+  var bubbleWidth = bubbleHeight * targetAspect
+  var ref = outputHeight / 1080
+  var borderWidth = 6 * ref
+  var marginX = Math.min(outputWidth, outputHeight) * 0.035 + borderWidth
+  var marginY = Math.min(outputWidth, outputHeight) * 0.035 + borderWidth
+  var leftness = position === "top-left" || position === "bottom-left" ? 1 : 0
+  var topness = position === "top-left" || position === "top-right" ? 1 : 0
+  var bubbleX = marginX * leftness + (outputWidth - marginX - bubbleWidth) * (1 - leftness)
+  var bubbleY = marginY * topness + (outputHeight - marginY - bubbleHeight) * (1 - topness)
+  var roundness = shape === "round" ? 1 : 0
+  var bubbleRadius = Math.min(bubbleWidth, bubbleHeight) / 2 * roundness
+    + cornerSetting * ref * (1 - roundness)
+  var outerRadius = bubbleRadius > 0 ? bubbleRadius + borderWidth : 0
+  var shadowAngle = 45 * Math.PI / 180
+  var shadowX = Math.cos(shadowAngle) * 20 * ref
+  var shadowY = Math.sin(shadowAngle) * 20 * ref
+  return {
+    outputWidth: outputWidth,
+    outputHeight: outputHeight,
+    ref: ref,
+    borderWidth: borderWidth,
+    bubbleWidth: bubbleWidth,
+    bubbleHeight: bubbleHeight,
+    bubbleX: bubbleX,
+    bubbleY: bubbleY,
+    bubbleRadius: bubbleRadius,
+    outerRadius: outerRadius,
+    shadowX: shadowX,
+    shadowY: shadowY,
+    targetAspect: targetAspect,
+    sourceAspect: sourceAspect,
+    zoomProgress: zoomProgress,
+    zoomMultiplier: zoomMultiplier,
+    shape: shape,
+    rotation: rotation,
+    flipHorizontal: p.flipHorizontal === true,
+    squareCrop: squareCrop,
+    quarterTurn: quarterTurn
+  }
+}

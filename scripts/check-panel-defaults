@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Check the panel's fallback defaults against manifest.json.
+
+The panel keeps a small fallback copy of the defaults so its first frame has
+values before the engine answers. The manifest is what the shell renders the
+settings schema from and what the engine's tests compare themselves to; the two
+must agree on every key they share.
+"""
+
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+manifest = json.loads((ROOT / "manifest.json").read_text())
+defaults = manifest["barWidget"]["defaults"]
+
+source = (ROOT / "qml" / "Panel.qml").read_text()
+marker = "readonly property var defaults: ({"
+start = source.index(marker) + len(marker)
+end = source.index("})", start)
+block = source[start:end]
+
+values = {}
+for match in re.finditer(r'"(\w+)"\s*:\s*("(?:[^"\\]|\\.)*"|[^,\n]+)', block):
+    key = match.group(1)
+    raw = match.group(2).strip()
+    if raw.startswith('"'):
+        values[key] = json.loads(raw)
+    elif raw in ("true", "false"):
+        values[key] = raw == "true"
+    else:
+        try:
+            values[key] = float(raw)
+        except ValueError:
+            values[key] = raw
+
+
+def normalise(value):
+    if isinstance(value, bool):
+        return ("bool", value)
+    if isinstance(value, (int, float)):
+        return ("number", float(value))
+    text = str(value).strip()
+    if text.lower() in ("on", "off"):
+        return ("bool", text.lower() == "on")
+    return ("text", text)
+
+
+errors = []
+shared = 0
+for key, expected in defaults.items():
+    if key not in values:
+        continue
+    shared += 1
+    wanted = normalise(expected)
+    got = normalise(values[key])
+    if wanted[0] == "number" and got[0] == "text":
+        try:
+            got = ("number", float(got[1]))
+        except ValueError:
+            pass
+    if wanted != got:
+        errors.append(f"{key}: panel={values[key]!r} manifest={expected!r}")
+
+if errors:
+    print("panel defaults disagree with manifest.json:", file=sys.stderr)
+    for error in errors:
+        print("  " + error, file=sys.stderr)
+    sys.exit(1)
+print(f"  ok ({shared} shared keys)")

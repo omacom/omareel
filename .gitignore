@@ -1,9 +1,17 @@
-build/
-*.omarecord/
-.cache/
-compile_commands.json
-pkg/pkg/
-pkg/src/
-pkg/*.pkg.tar.*
-/target/
-build-pkg/
+# Local scratch
+/reel
+/reel-go
+/recorder/reel
+/recorder/reel-go
+*.part.*
+*.bak.*
+
+# Editors
+.DS_Store
+*.swp
+
+# Imported editor build trees
+editor/target/
+editor/build*/
+editor/pkg/pkg/
+editor/pkg/src/
